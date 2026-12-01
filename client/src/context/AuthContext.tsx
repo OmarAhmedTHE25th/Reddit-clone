@@ -5,11 +5,7 @@ import React, {
   useState,
   useCallback,
 } from 'react';
-import api, {
-  AuthUser,
-  setAccessToken,
-  registerAuthFailureHandler,
-} from '../api/axios';
+import api, { AuthUser } from '../api/axios';
 
 export type AuthModalMode = 'login' | 'register' | null;
 
@@ -18,6 +14,11 @@ export interface RegisterPayload {
   email: string;
   password: string;
   displayName?: string;
+}
+
+interface AuthResponse {
+  token: string;
+  user: AuthUser;
 }
 
 interface AuthContextValue {
@@ -29,7 +30,7 @@ interface AuthContextValue {
   closeAuthModal: () => void;
   login: (identifier: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
-  logout: () => Promise<void>;
+  logout: () => void;
   updateUser: (updated: AuthUser) => void;
 }
 
@@ -48,30 +49,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModal(null);
   }, []);
 
-  // Clear local user state if background token refresh fails
-  useEffect(() => {
-    registerAuthFailureHandler(() => {
-      setUser(null);
-    });
-  }, []);
-
-  // Silent session restore on app boot via HttpOnly refresh cookie
   useEffect(() => {
     let isMounted = true;
 
     async function restoreSession() {
-      try {
-        const res = await api.post<{ accessToken: string; user: AuthUser }>(
-          '/auth/refresh'
-        );
+      const token = localStorage.getItem('authToken');
+
+      if (!token) {
         if (isMounted) {
-          setAccessToken(res.data.accessToken);
+          setUser(null);
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const res = await api.get<{ user: AuthUser }>('/auth/me');
+
+        if (isMounted) {
           setUser(res.data.user);
         }
       } catch {
-        // No active session cookie — stay logged out cleanly
+        localStorage.removeItem('authToken');
+
         if (isMounted) {
-          setAccessToken(null);
           setUser(null);
         }
       } finally {
@@ -81,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    restoreSession();
+    void restoreSession();
 
     return () => {
       isMounted = false;
@@ -89,34 +90,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    const res = await api.post<{ accessToken: string; user: AuthUser }>(
-      '/auth/login',
-      { identifier, password }
-    );
-    setAccessToken(res.data.accessToken);
+    const res = await api.post<AuthResponse>('/auth/login', {
+      identifier,
+      password,
+    });
+
+    localStorage.setItem('authToken', res.data.token);
     setUser(res.data.user);
     setAuthModal(null);
+
     return res.data.user;
   }, []);
 
   const register = useCallback(async (payload: RegisterPayload) => {
-    const res = await api.post<{ accessToken: string; user: AuthUser }>(
-      '/auth/register',
-      payload
-    );
-    setAccessToken(res.data.accessToken);
+    const res = await api.post<AuthResponse>('/auth/register', payload);
+
+    localStorage.setItem('authToken', res.data.token);
     setUser(res.data.user);
     setAuthModal(null);
+
     return res.data.user;
   }, []);
 
-  const logout = useCallback(async () => {
-    try {
-      await api.post('/auth/logout');
-    } finally {
-      setAccessToken(null);
-      setUser(null);
-    }
+  const logout = useCallback(() => {
+    localStorage.removeItem('authToken');
+    setUser(null);
   }, []);
 
   const updateUser = useCallback((updated: AuthUser) => {
@@ -124,29 +122,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        isAuthenticated: Boolean(user),
-        authModal,
-        openAuthModal,
-        closeAuthModal,
-        login,
-        register,
-        logout,
-        updateUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+      <AuthContext.Provider
+          value={{
+            user,
+            isLoading,
+            isAuthenticated: Boolean(user),
+            authModal,
+            openAuthModal,
+            closeAuthModal,
+            login,
+            register,
+            logout,
+            updateUser,
+          }}
+      >
+        {children}
+      </AuthContext.Provider>
   );
 }
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
+
   if (!ctx) {
     throw new Error('useAuth must be used inside an AuthProvider');
   }
+
   return ctx;
 }

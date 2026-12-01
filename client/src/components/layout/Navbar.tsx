@@ -59,9 +59,8 @@ export default function Navbar() {
     setShowDropdown(false);
     navigate(`/search?q=${encodeURIComponent(trimmed)}`);
   }
-
   async function handleLogout() {
-    await logout();
+    logout();
     navigate('/');
   }
 
