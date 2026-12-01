@@ -7,12 +7,11 @@ import { useAuth } from '../context/AuthContext';
 import UserAvatar from '../components/common/UserAvatar';
 
 export default function SettingsPage() {
-  const { user, isAuthenticated, isLoading, openAuthModal, updateUser } = useAuth();
+  const { user, updateUser } = useAuth();
 
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
-
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -25,39 +24,18 @@ export default function SettingsPage() {
     }
   }, [user]);
 
-  if (isLoading) {
+  if (!user) {
     return (
-      <div className="page-container">
-        <div className="card card-body">Loading settings...</div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated || !user) {
-    return (
-      <div className="page-container">
-        <div className="card card-body" style={{ textAlign: 'center', padding: '48px 20px' }}>
-          <h2 style={{ margin: '0 0 8px' }}>Sign in to edit your profile</h2>
-          <p style={{ color: 'var(--text-secondary)', marginBottom: '20px' }}>
-            You need to be logged in to access User Settings.
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => openAuthModal('login')}
-          >
-            Log In
-          </button>
+        <div className="page-container">
+          <div className="card card-body">Loading settings...</div>
         </div>
-      </div>
     );
   }
-
+  const currentUser = user;
   function handleGenerateAvatar() {
-    const seed = `${user!.username}-${Math.floor(Math.random() * 10000)}`;
+    const seed = `${currentUser.username}-${Math.floor(Math.random() * 10000)}`;
     setAvatarUrl(`https://api.dicebear.com/9.x/thumbs/svg?seed=${encodeURIComponent(seed)}`);
   }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -100,7 +78,7 @@ export default function SettingsPage() {
     <div className="page-container" style={{ maxWidth: '720px' }}>
       <div style={{ marginBottom: '14px' }}>
         <Link
-          to={`/u/${user.username}`}
+          to={`/u/${currentUser.username}`}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -111,7 +89,7 @@ export default function SettingsPage() {
           }}
         >
           <ArrowLeft size={16} />
-          Back to u/{user.username}
+          Back to u/{currentUser.username}
         </Link>
       </div>
 
@@ -146,16 +124,16 @@ export default function SettingsPage() {
               }}
             >
               <UserAvatar
-                username={user.username}
+                username={currentUser.username}
                 avatarUrl={avatarUrl || null}
                 size={64}
               />
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                  {displayName || user.username}
+                  {displayName || currentUser.username}
                 </div>
                 <div style={{ fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-                  u/{user.username}
+                  u/{currentUser.username}
                 </div>
               </div>
               <button
