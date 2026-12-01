@@ -80,8 +80,10 @@ export default function AuthModal() {
     setSubmitting(true);
     try {
       if (isLogin) {
+        // Attempt to log in with provided credentials
         await login(identifier.trim(), password);
       } else {
+        // Attempt to create a new account
         await register({
           username: username.trim(),
           email: email.trim(),
@@ -89,6 +91,7 @@ export default function AuthModal() {
           displayName: displayName.trim() || undefined,
         });
       }
+      // Note: On success, login/register in AuthContext clears the modal
     } catch (err) {
       const axiosErr = err as AxiosError<ApiErrorPayload>;
       const data = axiosErr.response?.data;

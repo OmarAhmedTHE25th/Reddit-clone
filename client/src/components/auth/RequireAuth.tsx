@@ -14,6 +14,7 @@ export default function RequireAuth({
 }: RequireAuthProps) {
   const { isAuthenticated, isLoading, openAuthModal } = useAuth();
 
+  // Wait for session rehydration to complete
   if (isLoading) {
     return (
       <div className="page-container">
@@ -22,6 +23,7 @@ export default function RequireAuth({
     );
   }
 
+  // If user is not authenticated, show a login prompt instead of the children
   if (!isAuthenticated) {
     return (
       <div className="page-container">
@@ -45,5 +47,6 @@ export default function RequireAuth({
     );
   }
 
+  // User is authenticated, render the protected content
   return <>{children}</>;
 }

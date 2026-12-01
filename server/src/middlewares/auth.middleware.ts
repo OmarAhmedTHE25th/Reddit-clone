@@ -51,6 +51,7 @@ async function findUserFromToken(token: string): Promise<AuthenticatedUser | nul
 
 /**
  * Strictly requires a valid Bearer JWT token.
+ * Used to protect private routes.
  */
 export async function requireAuth(
     req: Request,
@@ -61,6 +62,7 @@ export async function requireAuth(
     const token = extractBearerToken(req);
 
     if (!token) {
+      // No token provided, block the request
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
@@ -68,19 +70,23 @@ export async function requireAuth(
     const user = await findUserFromToken(token);
 
     if (!user) {
+      // Token is valid but user no longer exists in DB
       res.status(401).json({ error: 'User account no longer exists' });
       return;
     }
 
+    // Attach authenticated user to the request object
     req.user = user;
     next();
   } catch {
+    // Token verification failed (expired or malformed)
     res.status(401).json({ error: 'Invalid or expired token' });
   }
 }
 
 /**
  * Optionally authenticates public requests.
+ * Allows access even without a token, but populates req.user if a valid token is present.
  */
 export async function optionalAuth(
     req: Request,
@@ -91,6 +97,7 @@ export async function optionalAuth(
     const token = extractBearerToken(req);
 
     if (!token) {
+      // No token, but it's okay for optional routes
       next();
       return;
     }
@@ -98,6 +105,7 @@ export async function optionalAuth(
     const user = await findUserFromToken(token);
 
     if (user) {
+      // Valid token found, identify the user
       req.user = user;
     }
   } catch {

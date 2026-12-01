@@ -22,6 +22,8 @@ export default function ProfilePage() {
       try {
         setLoading(true);
         setError(null);
+        // Fetch public profile data. The server may return isOwnProfile: true 
+        // if the requester's token matches this user.
         const res = await api.get<{ user: PublicProfileUser }>(
           `/users/${encodeURIComponent(username!)}`
         );
@@ -160,6 +162,7 @@ export default function ProfilePage() {
                 />
               </div>
 
+              {/* Show edit button only if the logged-in user owns this profile */}
               {profile.isOwnProfile && (
                 <Link
                   to="/settings"

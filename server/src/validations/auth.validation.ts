@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 const USERNAME_REGEX = /^[a-zA-Z0-9_-]+$/;
 
+/**
+ * Validates the registration request body.
+ */
 export const registerSchema = z.object({
   username: z
     .string()
@@ -31,8 +34,11 @@ export const registerSchema = z.object({
     .optional(),
 });
 
+/**
+ * Validates the login request body.
+ */
 export const loginSchema = z.object({
-  // Accepts either email or username
+  // Accepts either email or username as 'identifier'
   identifier: z
     .string()
     .trim()
@@ -40,6 +46,9 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+/**
+ * Validates updates to the user's own profile.
+ */
 export const updateProfileSchema = z
   .object({
     displayName: z

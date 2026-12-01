@@ -49,13 +49,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModal(null);
   }, []);
 
+  // Rehydrate session on initial mount
   useEffect(() => {
     let isMounted = true;
 
     async function restoreSession() {
+      // Check for an existing token in local storage
       const token = localStorage.getItem('authToken');
 
       if (!token) {
+        // No token found, user is not logged in
         if (isMounted) {
           setUser(null);
           setIsLoading(false);
@@ -64,18 +67,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
+        // Token exists, verify it with the server and get user details
         const res = await api.get<{ user: AuthUser }>('/auth/me');
 
         if (isMounted) {
           setUser(res.data.user);
         }
       } catch {
+        // Token is invalid or expired, clear it
         localStorage.removeItem('authToken');
 
         if (isMounted) {
           setUser(null);
         }
       } finally {
+        // Mark loading as complete after session check
         if (isMounted) {
           setIsLoading(false);
         }
@@ -90,12 +96,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(async (identifier: string, password: string) => {
+    // Send login request to the server
     const res = await api.post<AuthResponse>('/auth/login', {
       identifier,
       password,
     });
 
+    // Store the returned token for subsequent requests
     localStorage.setItem('authToken', res.data.token);
+    // Update state with user info and close modal
     setUser(res.data.user);
     setAuthModal(null);
 
@@ -103,8 +112,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const register = useCallback(async (payload: RegisterPayload) => {
+    // Send registration request to the server
     const res = await api.post<AuthResponse>('/auth/register', payload);
 
+    // Store the returned token and update user state
     localStorage.setItem('authToken', res.data.token);
     setUser(res.data.user);
     setAuthModal(null);
@@ -113,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    // Clear token and user state to sign out
     localStorage.removeItem('authToken');
     setUser(null);
   }, []);

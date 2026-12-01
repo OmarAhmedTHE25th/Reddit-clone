@@ -44,6 +44,8 @@ export default function SearchPage() {
         setLoading(true);
         setError(null);
 
+        // Perform search for both users and posts. These endpoints handle 
+        // optional authentication to show personalized data (like vote status).
         const [usersRes, postsRes] = await Promise.all([
           api.get<UsersResponse>('/users/search', {
             params: { q: trimmed, page, limit: 10 },

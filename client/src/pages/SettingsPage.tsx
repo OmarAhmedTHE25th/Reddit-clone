@@ -52,11 +52,14 @@ export default function SettingsPage() {
 
     setSaving(true);
     try {
+      // Send updated profile data to the server.
+      // This requires a valid authentication token.
       const res = await api.patch<{ user: AuthUser }>('/users/me', {
         displayName: displayName.trim(),
         bio: bio.trim(),
         avatarUrl: avatarUrl.trim(),
       });
+      // Update the AuthContext with the new user data returned by the server.
       updateUser(res.data.user);
       setSuccess('Profile updated successfully!');
     } catch (err) {
