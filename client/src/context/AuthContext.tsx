@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import api, { AuthUser } from '../api/axios';
 
+// Controls which screen `AuthModal` renders (`null` = modal closed)
 export type AuthModalMode = 'login' | 'register' | 'forgot' | null;
 
 export interface RegisterPayload {
@@ -23,19 +24,25 @@ interface AuthResponse {
 
 interface AuthContextValue {
   user: AuthUser | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
+  isLoading: boolean;       // True until the initial `/auth/me` session check finishes
+  isAuthenticated: boolean; // Convenience boolean derived from `Boolean(user)`
   authModal: AuthModalMode;
   openAuthModal: (mode: 'login' | 'register' | 'forgot') => void;
   closeAuthModal: () => void;
   login: (identifier: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
   logout: () => void;
-  updateUser: (updated: AuthUser) => void;
+  updateUser: (updated: AuthUser) => void; // Called by `SettingsPage` after `PATCH /users/me`
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+/*!
+* @brief Top-level React provider managing the logged-in user, JWT persistence, and `AuthModal` state
+*
+* On mount, checks `localStorage.authToken` and verifies it against `GET /api/auth/me`
+* so page refreshes preserve the session while automatically clearing expired/revoked tokens.
+*/
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -49,16 +56,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModal(null);
   }, []);
 
-  // Rehydrate session on initial mount
+  // Rehydrate session once on app boot
   useEffect(() => {
-    let isMounted = true;
+    let isMounted = true; // Guard against setting state if the provider unmounts mid-request
 
     async function restoreSession() {
-      // Check for an existing token in local storage
       const token = localStorage.getItem('authToken');
 
       if (!token) {
-        // No token found, user is not logged in
+        // Fast path: no token saved, skip the network round-trip
         if (isMounted) {
           setUser(null);
           setIsLoading(false);
@@ -67,21 +73,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        // Token exists, verify it with the server and get user details
+        // Confirm the saved JWT is still valid and fetch fresh profile fields
         const res = await api.get<{ user: AuthUser }>('/auth/me');
 
         if (isMounted) {
           setUser(res.data.user);
         }
       } catch {
-        // Token is invalid or expired, clear it
+        // Token is expired, malformed, or belongs to a deleted account — drop it cleanly
         localStorage.removeItem('authToken');
 
         if (isMounted) {
           setUser(null);
         }
       } finally {
-        // Mark loading as complete after session check
         if (isMounted) {
           setIsLoading(false);
         }
@@ -95,27 +100,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Authenticate via email or username, persist JWT, and dismiss the modal on success
   const login = useCallback(async (identifier: string, password: string) => {
-    // Send login request to the server
     const res = await api.post<AuthResponse>('/auth/login', {
       identifier,
       password,
     });
 
-    // Store the returned token for subsequent requests
     localStorage.setItem('authToken', res.data.token);
-    // Update state with user info and close modal
     setUser(res.data.user);
     setAuthModal(null);
 
     return res.data.user;
   }, []);
 
+  // Create a new account, persist the returned JWT, and sign the user in immediately
   const register = useCallback(async (payload: RegisterPayload) => {
-    // Send registration request to the server
     const res = await api.post<AuthResponse>('/auth/register', payload);
 
-    // Store the returned token and update user state
     localStorage.setItem('authToken', res.data.token);
     setUser(res.data.user);
     setAuthModal(null);
@@ -123,12 +125,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.data.user;
   }, []);
 
+  // Client-side sign-out: removing the JWT stops the Axios interceptor from sending Bearer headers
   const logout = useCallback(() => {
-    // Clear token and user state to sign out
     localStorage.removeItem('authToken');
     setUser(null);
   }, []);
 
+  // Sync in-memory user object after profile edits so Navbar and Profile reflect changes immediately
   const updateUser = useCallback((updated: AuthUser) => {
     setUser(updated);
   }, []);
@@ -153,6 +156,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/*!
+* @brief Access auth state and actions from any component under `AuthProvider`
+* @throws Error if called outside `<AuthProvider>` (catches wiring mistakes immediately)
+*/
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
 
