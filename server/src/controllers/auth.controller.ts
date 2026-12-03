@@ -2,7 +2,20 @@ import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/db.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { signAuthToken } from '../utils/jwt.js';
-import type { RegisterInput, LoginInput } from '../validations/auth.validation.js';
+import {
+  createPasswordResetOtp,
+  verifyPasswordResetOtp,
+  isPasswordResetVerified,
+  clearPasswordResetOtp,
+} from '../utils/otp.js';
+import { sendPasswordResetOtpEmail } from '../utils/mailer.js';
+import type {
+  RegisterInput,
+  LoginInput,
+  ForgotPasswordInput,
+  VerifyOtpInput,
+  ResetPasswordInput,
+} from '../validations/auth.validation.js';
 
 const PUBLIC_USER_SELECT = {
   id: true,
@@ -135,4 +148,119 @@ export async function login(
  */
 export function getMe(req: Request, res: Response): void {
   res.status(200).json({ user: req.user });
+}
+
+/**
+ * POST /api/auth/forgot-password
+ * Generates a 6-digit OTP valid for 5 minutes and emails it if the account exists.
+ */
+export async function forgotPassword(
+  req: Request<unknown, unknown, ForgotPasswordInput>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { email } = req.body;
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { email: true },
+    });
+
+    if (user) {
+      const otp = createPasswordResetOtp(user.email);
+      await sendPasswordResetOtpEmail(user.email, otp);
+    }
+
+    res.status(200).json({
+      message: 'If an account with that email exists, a 6-digit code has been sent.',
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/auth/verify-otp
+ * Verifies the 6-digit OTP within the 5-minute window and 3-attempt limit.
+ */
+export function verifyResetOtp(
+  req: Request<unknown, unknown, VerifyOtpInput>,
+  res: Response
+): void {
+  const { email, otp } = req.body;
+  const result = verifyPasswordResetOtp(email, otp);
+
+  if (result.ok) {
+    res.status(200).json({ message: 'OTP verified. You may now set a new password.' });
+    return;
+  }
+
+  if (result.reason === 'max_attempts') {
+    res.status(400).json({
+      error: 'Too many failed attempts. Please request a new code.',
+      attemptsLeft: 0,
+    });
+    return;
+  }
+
+  if (result.reason === 'invalid') {
+    const left = result.attemptsLeft ?? 0;
+    res.status(400).json({
+      error: `Invalid code. ${left} ${left === 1 ? 'attempt' : 'attempts'} remaining.`,
+      attemptsLeft: left,
+    });
+    return;
+  }
+
+  res.status(400).json({
+    error: 'Code is invalid or has expired. Please request a new one.',
+  });
+}
+
+/**
+ * POST /api/auth/reset-password
+ * Updates the user's password after OTP verification and clears the OTP.
+ */
+export async function resetPassword(
+  req: Request<unknown, unknown, ResetPasswordInput>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { email, newPassword } = req.body;
+
+    if (!isPasswordResetVerified(email)) {
+      res.status(400).json({
+        error: 'Please verify your OTP first or request a new code.',
+      });
+      return;
+    }
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      clearPasswordResetOtp(email);
+      res.status(404).json({ error: 'Account not found' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    clearPasswordResetOtp(user.email);
+
+    res.status(200).json({
+      message: 'Password updated successfully. You can now log in.',
+    });
+  } catch (error) {
+    next(error);
+  }
 }

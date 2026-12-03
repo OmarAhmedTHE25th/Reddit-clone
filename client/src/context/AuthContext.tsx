@@ -7,7 +7,7 @@ import React, {
 } from 'react';
 import api, { AuthUser } from '../api/axios';
 
-export type AuthModalMode = 'login' | 'register' | null;
+export type AuthModalMode = 'login' | 'register' | 'forgot' | null;
 
 export interface RegisterPayload {
   username: string;
@@ -26,7 +26,7 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   authModal: AuthModalMode;
-  openAuthModal: (mode: 'login' | 'register') => void;
+  openAuthModal: (mode: 'login' | 'register' | 'forgot') => void;
   closeAuthModal: () => void;
   login: (identifier: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [authModal, setAuthModal] = useState<AuthModalMode>(null);
 
-  const openAuthModal = useCallback((mode: 'login' | 'register') => {
+  const openAuthModal = useCallback((mode: 'login' | 'register' | 'forgot') => {
     setAuthModal(mode);
   }, []);
 
