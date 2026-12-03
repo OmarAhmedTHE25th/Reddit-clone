@@ -1,5 +1,7 @@
 import axios from 'axios';
 
+// Authenticated user shape returned by `/api/auth/*` and `/api/users/me`.
+// `email` is optional because public search/profile endpoints intentionally omit it.
 export interface AuthUser {
   id: string;
   username: string;
@@ -11,6 +13,7 @@ export interface AuthUser {
   updatedAt?: string;
 }
 
+// Extended user payload returned by `GET /api/users/:username` for `ProfilePage`
 export interface PublicProfileUser extends AuthUser {
   counts: {
     posts: number;
@@ -21,9 +24,12 @@ export interface PublicProfileUser extends AuthUser {
     name: string;
     iconUrl?: string | null;
   }>;
-  isOwnProfile: boolean;
+  isOwnProfile: boolean; // True when the viewer's JWT matches the profile being viewed
 }
 
+// Shared Axios client for all API calls.
+// Uses relative `/api` so Vite's dev proxy forwards requests to `http://localhost:5000`
+// without hardcoding ports or hitting CORS preflight issues in development.
 const api = axios.create({
   baseURL: '/api',
   headers: {
@@ -31,6 +37,8 @@ const api = axios.create({
   },
 });
 
+// Request interceptor: automatically attach `Authorization: Bearer <token>` from `localStorage`
+// so individual API helpers and pages never have to manually thread the JWT header.
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('authToken');
 
