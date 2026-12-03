@@ -3,6 +3,8 @@ import { hashPassword, verifyPassword } from '../utils/password.js';
 import { signAuthToken } from '../utils/jwt.js';
 import { createPasswordResetOtp, verifyPasswordResetOtp, isPasswordResetVerified, clearPasswordResetOtp, } from '../utils/otp.js';
 import { sendPasswordResetOtpEmail } from '../utils/mailer.js';
+// Whitelist of `User` columns safe to return to the client.
+// Never select `passwordHash` when returning user objects from auth endpoints.
 const PUBLIC_USER_SELECT = {
     id: true,
     username: true,
@@ -13,12 +15,17 @@ const PUBLIC_USER_SELECT = {
     createdAt: true,
     updatedAt: true,
 };
-/**
- * POST /api/auth/register
- */
+/*!
+* @brief `POST /api/auth/register` — Create a new user account and issue an initial JWT
+*
+* Input is pre-validated by `validateBody(registerSchema)`.
+* Checks case-insensitive uniqueness on both `username` and `email` before inserting,
+* hashes the password with bcrypt (12 rounds), and returns `201 Created` with `{ token, user }`.
+*/
 export async function register(req, res, next) {
     try {
         const { username, email, password, displayName } = req.body;
+        // Case-insensitive lookup so "Alice" and "alice" cannot register two separate accounts
         const existingUser = await prisma.user.findFirst({
             where: {
                 OR: [
@@ -30,6 +37,7 @@ export async function register(req, res, next) {
         });
         if (existingUser) {
             const isEmailConflict = existingUser.email.toLowerCase() === email.toLowerCase();
+            // Return `field` alongside `error` so `AuthModal` can highlight the exact input box
             res.status(409).json({
                 error: isEmailConflict
                     ? 'Email is already registered'
@@ -44,7 +52,7 @@ export async function register(req, res, next) {
                 username,
                 email,
                 passwordHash,
-                displayName: displayName || username,
+                displayName: displayName || username, // Default display name to username when omitted
             },
             select: PUBLIC_USER_SELECT,
         });
@@ -58,15 +66,20 @@ export async function register(req, res, next) {
         });
     }
     catch (error) {
-        next(error);
+        next(error); // Forward unexpected DB errors to the global Express error handler
     }
 }
-/**
- * POST /api/auth/login
- */
+/*!
+* @brief `POST /api/auth/login` — Authenticate using email or username + password
+*
+* Input is pre-validated by `validateBody(loginSchema)`.
+* NOTE: Both "user not found" and "wrong password" return the exact same generic
+* `401 Invalid credentials` response to prevent attackers from enumerating valid accounts.
+*/
 export async function login(req, res, next) {
     try {
         const { identifier, password } = req.body;
+        // Allow users to sign in with either their email address or their handle
         const user = await prisma.user.findFirst({
             where: {
                 OR: [
@@ -88,6 +101,7 @@ export async function login(req, res, next) {
             sub: user.id,
             username: user.username,
         });
+        // Manually pick public fields since `user` above included `passwordHash` for verification
         res.status(200).json({
             token,
             user: {
@@ -106,16 +120,20 @@ export async function login(req, res, next) {
         next(error);
     }
 }
-/**
- * GET /api/auth/me
- */
+/*!
+* @brief `GET /api/auth/me` — Return the currently authenticated user
+*
+* Protected by `requireAuth`, which already verified the JWT and hydrated `req.user`.
+*/
 export function getMe(req, res) {
     res.status(200).json({ user: req.user });
 }
-/**
- * POST /api/auth/forgot-password
- * Generates a 6-digit OTP valid for 5 minutes and emails it if the account exists.
- */
+/*!
+* @brief `POST /api/auth/forgot-password` — Step 1: issue a 5-minute 6-digit OTP
+*
+* Always responds with `200 OK` and a generic message whether or not the email exists,
+* so this endpoint cannot be abused to probe registered email addresses.
+*/
 export async function forgotPassword(req, res, next) {
     try {
         const { email } = req.body;
@@ -124,8 +142,8 @@ export async function forgotPassword(req, res, next) {
             select: { email: true },
         });
         if (user) {
-            const otp = createPasswordResetOtp(user.email);
-            await sendPasswordResetOtpEmail(user.email, otp);
+            const otp = createPasswordResetOtp(user.email); // Stored hashed in memory (5m TTL, 3 tries)
+            await sendPasswordResetOtpEmail(user.email, otp); // Emails via SMTP or logs to console in dev
         }
         res.status(200).json({
             message: 'If an account with that email exists, a 6-digit code has been sent.',
@@ -135,10 +153,12 @@ export async function forgotPassword(req, res, next) {
         next(error);
     }
 }
-/**
- * POST /api/auth/verify-otp
- * Verifies the 6-digit OTP within the 5-minute window and 3-attempt limit.
- */
+/*!
+* @brief `POST /api/auth/verify-otp` — Step 2: check the 6-digit OTP within 3 attempts
+*
+* On success, marks the OTP record as verified so `resetPassword` will accept the new password.
+* On failure, reports `attemptsLeft` so the UI knows when to force requesting a fresh code.
+*/
 export function verifyResetOtp(req, res) {
     const { email, otp } = req.body;
     const result = verifyPasswordResetOtp(email, otp);
@@ -149,7 +169,7 @@ export function verifyResetOtp(req, res) {
     if (result.reason === 'max_attempts') {
         res.status(400).json({
             error: 'Too many failed attempts. Please request a new code.',
-            attemptsLeft: 0,
+            attemptsLeft: 0, // Signals `AuthModal` to bounce the user back to Step 1
         });
         return;
     }
@@ -161,14 +181,17 @@ export function verifyResetOtp(req, res) {
         });
         return;
     }
+    // Covers both `'missing'` and `'expired'` with one clear message
     res.status(400).json({
         error: 'Code is invalid or has expired. Please request a new one.',
     });
 }
-/**
- * POST /api/auth/reset-password
- * Updates the user's password after OTP verification and clears the OTP.
- */
+/*!
+* @brief `POST /api/auth/reset-password` — Step 3: overwrite password after OTP verification
+*
+* Refuses the request unless `verifyResetOtp` succeeded within the 5-minute OTP window.
+* Clears the OTP record immediately after updating `User.passwordHash` so it cannot be reused.
+*/
 export async function resetPassword(req, res, next) {
     try {
         const { email, newPassword } = req.body;
@@ -183,7 +206,7 @@ export async function resetPassword(req, res, next) {
             select: { id: true, email: true },
         });
         if (!user) {
-            clearPasswordResetOtp(email);
+            clearPasswordResetOtp(email); // Defensive cleanup in case account was deleted mid-flow
             res.status(404).json({ error: 'Account not found' });
             return;
         }
@@ -192,7 +215,7 @@ export async function resetPassword(req, res, next) {
             where: { id: user.id },
             data: { passwordHash },
         });
-        clearPasswordResetOtp(user.email);
+        clearPasswordResetOtp(user.email); // One-time use: burn the verified OTP right away
         res.status(200).json({
             message: 'Password updated successfully. You can now log in.',
         });
