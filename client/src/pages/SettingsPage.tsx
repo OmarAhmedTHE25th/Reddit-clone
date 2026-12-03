@@ -6,6 +6,12 @@ import api, { AuthUser } from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import UserAvatar from '../components/common/UserAvatar';
 
+/*!
+* @brief Authenticated user profile editor mounted at `/settings`
+*
+* Wrapped in `<RequireAuth>` inside `App.tsx`, so `user` is guaranteed once mounted.
+* Sends partial updates to `PATCH /api/users/me` and syncs the updated user back into `AuthContext`.
+*/
 export default function SettingsPage() {
   const { user, updateUser } = useAuth();
 
@@ -16,6 +22,7 @@ export default function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  // Seed form inputs from `AuthContext.user` when the page loads or after a save
   useEffect(() => {
     if (user) {
       setDisplayName(user.displayName ?? '');
@@ -24,6 +31,7 @@ export default function SettingsPage() {
     }
   }, [user]);
 
+  // Defensive guard in case the component is rendered outside `<RequireAuth>`
   if (!user) {
     return (
         <div className="page-container">
@@ -31,16 +39,21 @@ export default function SettingsPage() {
         </div>
     );
   }
-  const currentUser = user;
+
+  const currentUser = user; // Narrowed non-null alias for nested closures
+
+  // Generate a random DiceBear avatar URL without requiring server-side file uploads
   function handleGenerateAvatar() {
     const seed = `${currentUser.username}-${Math.floor(Math.random() * 10000)}`;
     setAvatarUrl(`https://api.dicebear.com/9.x/thumbs/svg?seed=${encodeURIComponent(seed)}`);
   }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
 
+    // Client-side length checks matching `updateProfileSchema` on the server
     if (displayName.trim().length > 50) {
       setError('Display name must be at most 50 characters.');
       return;
@@ -52,14 +65,14 @@ export default function SettingsPage() {
 
     setSaving(true);
     try {
-      // Send updated profile data to the server.
-      // This requires a valid authentication token.
+      // NOTE: Empty strings are converted to `null` by `updateMyProfile` on the server
       const res = await api.patch<{ user: AuthUser }>('/users/me', {
         displayName: displayName.trim(),
         bio: bio.trim(),
         avatarUrl: avatarUrl.trim(),
       });
-      // Update the AuthContext with the new user data returned by the server.
+
+      // Push updated profile into `AuthContext` so Navbar avatar/name update without a reload
       updateUser(res.data.user);
       setSuccess('Profile updated successfully!');
     } catch (err) {
@@ -67,6 +80,7 @@ export default function SettingsPage() {
         error?: string;
         details?: Array<{ message: string }>;
       }>;
+      // Prefer the first Zod field message when present, otherwise fall back to generic error
       const msg =
         axiosErr.response?.data?.details?.[0]?.message ||
         axiosErr.response?.data?.error ||
@@ -114,7 +128,7 @@ export default function SettingsPage() {
           {success && <div className="alert alert-success">{success}</div>}
 
           <form onSubmit={handleSubmit}>
-            {/* Avatar Preview Row */}
+            {/* Live preview updates as the user edits `displayName` or `avatarUrl` */}
             <div
               style={{
                 display: 'flex',

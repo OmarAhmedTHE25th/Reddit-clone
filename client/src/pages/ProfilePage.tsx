@@ -10,6 +10,14 @@ import PostCard from '../components/feed/PostCard';
 
 type ProfileTab = 'overview' | 'posts' | 'comments';
 
+/*!
+* @brief Public Reddit-style user profile page mounted at `/u/:username`
+*
+* Loads profile metadata (`/api/users/:username`) and cursor-paginated user posts
+* (`/api/users/:username/posts`) independently so the sidebar renders even if the posts request fails.
+* When the caller's JWT matches the profile being viewed, `profile.isOwnProfile` is `true`
+* and the "Edit Profile" shortcut to `/settings` is revealed.
+*/
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
   const [profile, setProfile] = useState<PublicProfileUser | null>(null);
@@ -17,22 +25,23 @@ export default function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
 
+  // Cursor-paginated posts authored by this user
   const [posts, setPosts] = useState<PostDto[]>([]);
   const [postsCursor, setPostsCursor] = useState<string | null>(null);
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  // Fetch profile metadata whenever the `:username` route parameter changes
   useEffect(() => {
     if (!username) return;
 
-    let isMounted = true;
+    let isMounted = true; // Guard against stale responses updating state after navigation
     async function loadProfile() {
       try {
         setLoading(true);
         setError(null);
-        // Fetch public profile data. The server may return isOwnProfile: true 
-        // if the requester's token matches this user.
+        // `api` attaches the Bearer token automatically when signed in so `optionalAuth` computes `isOwnProfile`
         const res = await api.get<{ user: PublicProfileUser }>(
           `/users/${encodeURIComponent(username!)}`
         );
@@ -60,6 +69,7 @@ export default function ProfilePage() {
     };
   }, [username]);
 
+  // Load the first page of this user's posts sorted newest-first
   useEffect(() => {
     if (!username) return;
 
@@ -87,6 +97,7 @@ export default function ProfilePage() {
     };
   }, [username]);
 
+  // Append the next cursor page, deduplicating by `post.id` in case new posts shifted the feed
   async function loadMorePosts() {
     if (!username || !postsCursor || loadingMore) return;
 
@@ -112,6 +123,7 @@ export default function ProfilePage() {
     }
   }
 
+  // Optimistically remove a deleted post and decrement the sidebar counter without a full refetch
   function handlePostDeleted(id: string) {
     setPosts((previous) => previous.filter((post) => post.id !== id));
     setProfile((previous) =>
