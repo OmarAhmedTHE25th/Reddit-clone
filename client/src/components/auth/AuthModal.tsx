@@ -4,6 +4,7 @@ import { AxiosError } from 'axios';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 
+// Matches the error shapes returned by `validate.middleware.ts` and `auth.controller.ts`
 interface ApiErrorPayload {
   error?: string;
   field?: string;
@@ -11,11 +12,19 @@ interface ApiErrorPayload {
   details?: Array<{ field: string; message: string }>;
 }
 
+// 3-step state machine for the forgot-password OTP flow
 type ForgotStep = 'email' | 'otp' | 'password';
 
+/*!
+* @brief Unified authentication dialog handling Log In, Sign Up, and 3-step Forgot Password
+*
+* Rendered once at the root in `App.tsx` and driven by `AuthContext.authModal`.
+* Keeping all three modes in one modal avoids extra routes and preserves the user's current page.
+*/
 export default function AuthModal() {
   const { authModal, openAuthModal, closeAuthModal, login, register } = useAuth();
 
+  // Shared login/register form fields
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -23,25 +32,28 @@ export default function AuthModal() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Forgot-password state
+  // Forgot-password step state (`email` -> `otp` -> `password`)
   const [forgotStep, setForgotStep] = useState<ForgotStep>('email');
   const [resetEmail, setResetEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  // Submission & feedback state
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  // Reset form state whenever modal mode switches or closes
+  // Clear stale errors and password inputs whenever the modal switches modes or closes
   useEffect(() => {
     setFormError(null);
     setFieldErrors({});
     setPassword('');
     setShowPassword(false);
 
+    // Preserve `formSuccess` when transitioning from `forgot` -> `login` so the user sees
+    // the "Password updated!" banner on the login screen.
     if (authModal !== 'login') {
       setFormSuccess(null);
     }
@@ -51,6 +63,7 @@ export default function AuthModal() {
       setOtp('');
       setNewPassword('');
       setConfirmPassword('');
+      // Convenience: if the user already typed an email into the login box, carry it over
       if (identifier.includes('@')) {
         setResetEmail(identifier.trim());
       }
@@ -64,6 +77,8 @@ export default function AuthModal() {
   const isLogin = authModal === 'login';
   const isForgot = authModal === 'forgot';
 
+  // Client-side pre-validation mirrors `server/src/validations/auth.validation.ts`
+  // so obvious typos are caught immediately without a network round-trip.
   function validateClientSide(): boolean {
     const errors: Record<string, string> = {};
 
@@ -96,6 +111,7 @@ export default function AuthModal() {
     return Object.keys(errors).length === 0;
   }
 
+  // Handle Log In and Sign Up submissions
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -108,7 +124,7 @@ export default function AuthModal() {
     setSubmitting(true);
     try {
       if (isLogin) {
-        await login(identifier.trim(), password);
+        await login(identifier.trim(), password); // Closes modal automatically on success
       } else {
         await register({
           username: username.trim(),
@@ -121,6 +137,7 @@ export default function AuthModal() {
       const axiosErr = err as AxiosError<ApiErrorPayload>;
       const data = axiosErr.response?.data;
 
+      // Map structured Zod `details` or single-field conflict errors (`409`) onto individual inputs
       if (data?.details && data.details.length > 0) {
         const nextFieldErrors: Record<string, string> = {};
         for (const item of data.details) {
@@ -139,6 +156,7 @@ export default function AuthModal() {
     }
   }
 
+  // Forgot-password Step 1: request a 6-digit OTP valid for 5 minutes
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -165,6 +183,7 @@ export default function AuthModal() {
     }
   }
 
+  // Forgot-password Step 2: verify the 6-digit OTP (server enforces max 3 attempts)
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -190,7 +209,7 @@ export default function AuthModal() {
       const data = axiosErr.response?.data;
       setFormError(data?.error || 'Invalid or expired code.');
 
-      // If 3 attempts were exhausted, return to email step so they can request a new code
+      // Once all 3 attempts are burned, the server deletes the OTP — bounce back to Step 1
       if (data?.attemptsLeft === 0) {
         setForgotStep('email');
         setOtp('');
@@ -200,6 +219,7 @@ export default function AuthModal() {
     }
   }
 
+  // Forgot-password Step 3: submit the new password and return the user to the Log In view
   async function handleResetPassword(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -228,6 +248,7 @@ export default function AuthModal() {
         newPassword,
       });
 
+      // Pre-fill the login box with their email and take them back to Log In
       setIdentifier(resetEmail.trim());
       setFormSuccess('Password updated! Please log in with your new password.');
       openAuthModal('login');
@@ -239,6 +260,7 @@ export default function AuthModal() {
     }
   }
 
+  // Renders the active step of the 3-step forgot-password flow
   function renderForgotPasswordForm() {
     if (forgotStep === 'email') {
       return (
@@ -289,6 +311,7 @@ export default function AuthModal() {
               className="form-input"
               placeholder="123456"
               value={otp}
+              // Strip non-digit characters so pasting `"123 456"` still works cleanly
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
               style={{ letterSpacing: '0.3em', fontWeight: 700, textAlign: 'center', fontSize: '1.1rem' }}
               autoFocus
@@ -409,7 +432,7 @@ export default function AuthModal() {
       aria-modal="true"
       aria-labelledby="auth-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) closeAuthModal();
+        if (e.target === e.currentTarget) closeAuthModal(); // Dismiss when clicking outside the card
       }}
     >
       <div className="modal-card">

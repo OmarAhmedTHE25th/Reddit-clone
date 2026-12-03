@@ -3,10 +3,16 @@ import { useAuth } from '../../context/AuthContext.tsx';
 
 interface RequireAuthProps {
   children: ReactNode;
-  title?: string;
-  message?: string;
+  title?: string;   // Custom heading shown to logged-out visitors
+  message?: string; // Custom explanation shown under the heading
 }
 
+/*!
+* @brief Route-level guard component for pages that require a signed-in user (`/settings`, `/submit`, etc.)
+*
+* Instead of hard-redirecting to `/` and losing the user's URL, renders a clean inline prompt
+* that opens `AuthModal` in place — once they log in, `children` renders automatically at the same route.
+*/
 export default function RequireAuth({
   children,
   title = 'Log in to continue',
@@ -14,7 +20,8 @@ export default function RequireAuth({
 }: RequireAuthProps) {
   const { isAuthenticated, isLoading, openAuthModal } = useAuth();
 
-  // Wait for session rehydration to complete
+  // Hold off rendering the login prompt until `AuthContext`'s initial `/auth/me` check finishes
+  // so logged-in users don't see a flash of the "Log in to continue" card on page refresh.
   if (isLoading) {
     return (
       <div className="page-container">
@@ -23,7 +30,6 @@ export default function RequireAuth({
     );
   }
 
-  // If user is not authenticated, show a login prompt instead of the children
   if (!isAuthenticated) {
     return (
       <div className="page-container">
@@ -47,6 +53,5 @@ export default function RequireAuth({
     );
   }
 
-  // User is authenticated, render the protected content
   return <>{children}</>;
 }
