@@ -1,9 +1,15 @@
+// Flatten Zod's nested issue array into `{ field, message }` pairs so the React forms
+// can highlight the exact offending input without parsing Zod internals on the client.
 function formatZodErrors(error) {
     return error.issues.map((issue) => ({
         field: issue.path.join('.') || 'body',
         message: issue.message,
     }));
 }
+/*!
+* @brief Express middleware factory that validates and sanitizes `req.body` against a Zod schema
+* @param schema Zod schema describing the expected JSON request body
+*/
 export function validateBody(schema) {
     return (req, res, next) => {
         const result = schema.safeParse(req.body);
@@ -14,10 +20,15 @@ export function validateBody(schema) {
             });
             return;
         }
+        // Replace `req.body` with Zod's parsed output so trimmed/lowercased/defaulted values reach the controller
         req.body = result.data;
         next();
     };
 }
+/*!
+* @brief Express middleware factory that validates and coerces `req.query` against a Zod schema
+* @param schema Zod schema describing the expected URL query parameters
+*/
 export function validateQuery(schema) {
     return (req, res, next) => {
         const result = schema.safeParse(req.query);
@@ -28,7 +39,8 @@ export function validateQuery(schema) {
             });
             return;
         }
-        // Attach parsed, coerced query values for downstream controllers
+        // NOTE: Store coerced values on `res.locals.validatedQuery` instead of mutating `req.query`,
+        // because Express types `req.query` as `ParsedQs` (strings) and newer Express versions make it read-only.
         res.locals.validatedQuery = result.data;
         next();
     };
