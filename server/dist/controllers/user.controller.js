@@ -1,11 +1,14 @@
 import prisma from '../config/db.js';
 import { listPosts } from '../services/post.service.js';
-/**
- * GET /api/users/search?q=...&page=1&limit=10
- * Case-insensitive search on username and displayName with pagination.
- */
+/*!
+* @brief `GET /api/users/search?q=...&page=1&limit=10` — Paginated case-insensitive user search
+*
+* Matches substrings against both `username` and `displayName`.
+* Runs `findMany` and `count` in parallel via `Promise.all` to keep latency to a single round-trip.
+*/
 export async function searchUsers(_req, res, next) {
     try {
+        // Coerced and defaulted by `validateQuery(searchUsersQuerySchema)`
         const { q, page, limit } = res.locals.validatedQuery;
         const skip = (page - 1) * limit;
         const where = {
@@ -23,7 +26,7 @@ export async function searchUsers(_req, res, next) {
                     displayName: true,
                     bio: true,
                     avatarUrl: true,
-                    createdAt: true,
+                    createdAt: true, // Never expose `email` or `passwordHash` in public search results
                 },
                 orderBy: { username: 'asc' },
                 skip,
@@ -48,13 +51,16 @@ export async function searchUsers(_req, res, next) {
         next(error);
     }
 }
-/**
- * GET /api/users/:username
- * Public user profile lookup. Optionally tailored when caller is authenticated.
- */
+/*!
+* @brief `GET /api/users/:username` — Public user profile lookup
+*
+* Uses `optionalAuth` so anonymous visitors can view profiles while logged-in owners
+* receive `isOwnProfile: true` (which reveals the "Edit Profile" button in `ProfilePage`).
+*/
 export async function getUserProfile(req, res, next) {
     try {
         const { username } = req.params;
+        // Case-insensitive lookup so `/u/Alice` and `/u/alice` resolve to the same profile
         const user = await prisma.user.findFirst({
             where: {
                 username: { equals: username, mode: 'insensitive' },
@@ -93,7 +99,7 @@ export async function getUserProfile(req, res, next) {
                     comments: _count.comments,
                 },
                 joinedCommunities: memberships.map((membership) => membership.community),
-                isOwnProfile: req.user?.id === user.id,
+                isOwnProfile: req.user?.id === user.id, // Drives "Edit Profile" button visibility on the client
             },
         });
     }
@@ -101,10 +107,11 @@ export async function getUserProfile(req, res, next) {
         next(error);
     }
 }
-/**
- * GET /api/users/:username/posts
- * Cursor-paginated posts authored by one user.
- */
+/*!
+* @brief `GET /api/users/:username/posts` — Cursor-paginated posts authored by one user
+*
+* Delegates feed ranking, keyset pagination, and viewer vote hydration to `listPosts`.
+*/
 export async function getUserPosts(req, res, next) {
     try {
         const { username } = req.params;
@@ -122,7 +129,7 @@ export async function getUserPosts(req, res, next) {
             t: query.t,
             cursor: query.cursor,
             limit: query.limit,
-            viewerId: req.user?.id ?? null,
+            viewerId: req.user?.id ?? null, // Optional: hydrates `myVote` and `viewerJoined` if signed in
             authorId: user.id,
         });
         res.status(200).json(result);
@@ -131,14 +138,17 @@ export async function getUserPosts(req, res, next) {
         next(error);
     }
 }
-/**
- * PATCH /api/users/me
- * Authenticated update of the current user's profile fields.
- */
+/*!
+* @brief `PATCH /api/users/me` — Update the authenticated user's own profile fields
+*
+* Protected by `requireAuth` and `validateBody(updateProfileSchema)`.
+* Empty strings (`""`) are normalized to `null` so cleared fields don't leave blank strings in Postgres.
+*/
 export async function updateMyProfile(req, res, next) {
     try {
-        const userId = req.user.id;
+        const userId = req.user.id; // Guaranteed non-null because `requireAuth` ran first
         const { displayName, bio, avatarUrl } = req.body;
+        // Only include fields explicitly sent in the PATCH body so omitted fields stay untouched
         const updateData = {};
         if (displayName !== undefined) {
             updateData.displayName = displayName === '' ? null : displayName;
@@ -155,7 +165,7 @@ export async function updateMyProfile(req, res, next) {
             select: {
                 id: true,
                 username: true,
-                email: true,
+                email: true, // Safe to include here because the caller is updating their own account
                 displayName: true,
                 bio: true,
                 avatarUrl: true,
