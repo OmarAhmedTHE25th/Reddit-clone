@@ -8,6 +8,7 @@ import {
 import UserAvatar from '../components/common/UserAvatar';
 import PostCard from '../components/feed/PostCard';
 
+// Matches the paginated response shape from `GET /api/users/search`
 interface UsersResponse {
   users: AuthUser[];
   pagination: {
@@ -20,10 +21,16 @@ interface UsersResponse {
   };
 }
 
+/*!
+* @brief Combined Posts & People search results page mounted at `/search?q=...&page=1`
+*
+* State is driven directly from URL query params (`useSearchParams`) so searches are
+* shareable, bookmarkable, and work naturally with browser Back/Forward navigation.
+*/
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') || '';
-  const page = Math.max(1, Number(searchParams.get('page') || 1));
+  const page = Math.max(1, Number(searchParams.get('page') || 1)); // Clamp invalid/negative page params to 1
 
   const [users, setUsers] = useState<UsersResponse | null>(null);
   const [posts, setPosts] = useState<SearchPostsResponse | null>(null);
@@ -38,14 +45,13 @@ export default function SearchPage() {
       return;
     }
 
-    let isMounted = true;
+    let isMounted = true; // Ignore late responses if the user types a new query before this resolves
     async function runSearch() {
       try {
         setLoading(true);
         setError(null);
 
-        // Perform search for both users and posts. These endpoints handle 
-        // optional authentication to show personalized data (like vote status).
+        // Fetch matching users and posts concurrently rather than sequentially
         const [usersRes, postsRes] = await Promise.all([
           api.get<UsersResponse>('/users/search', {
             params: { q: trimmed, page, limit: 10 },
@@ -78,6 +84,7 @@ export default function SearchPage() {
     setSearchParams({ q, page: String(nextPage) });
   }
 
+  // Optimistically remove a deleted post from local state without refetching the whole search page
   function removePost(id: string) {
     setPosts((current) =>
       current
@@ -87,6 +94,7 @@ export default function SearchPage() {
   }
 
   const hasPrev = page > 1;
+  // Enable "Next" if either posts or users still have additional pages
   const hasNext =
     Boolean(posts?.pagination.hasNextPage) ||
     Boolean(users?.pagination.hasNextPage);
@@ -107,6 +115,7 @@ export default function SearchPage() {
         <div className="alert alert-error">{error}</div>
       ) : (
         <>
+          {/* Matching posts */}
           <section className="search-section">
             <h2 className="search-section-title">Posts</h2>
 
@@ -127,6 +136,7 @@ export default function SearchPage() {
             )}
           </section>
 
+          {/* Matching user profiles */}
           <section className="search-section">
             <h2 className="search-section-title">People</h2>
 
