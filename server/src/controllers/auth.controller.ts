@@ -1,16 +1,21 @@
-import { Request, Response, NextFunction, CookieOptions } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/db.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
+import { signAuthToken } from '../utils/jwt.js';
 import {
-  signAccessToken,
-  signRefreshToken,
-  verifyRefreshToken,
-  hashRefreshToken,
-  REFRESH_TOKEN_TTL_MS,
-} from '../utils/jwt.js';
-import type { RegisterInput, LoginInput } from '../validations/auth.validation.js';
-
-export const REFRESH_COOKIE_NAME = 'refreshToken';
+  createPasswordResetOtp,
+  verifyPasswordResetOtp,
+  isPasswordResetVerified,
+  clearPasswordResetOtp,
+} from '../utils/otp.js';
+import { sendPasswordResetOtpEmail } from '../utils/mailer.js';
+import type {
+  RegisterInput,
+  LoginInput,
+  ForgotPasswordInput,
+  VerifyOtpInput,
+  ResetPasswordInput,
+} from '../validations/auth.validation.js';
 
 const PUBLIC_USER_SELECT = {
   id: true,
@@ -23,62 +28,17 @@ const PUBLIC_USER_SELECT = {
   updatedAt: true,
 } as const;
 
-function getRefreshCookieOptions(): CookieOptions {
-  const isProd = process.env.NODE_ENV === 'production';
-  return {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
-    path: '/api/auth',
-    maxAge: REFRESH_TOKEN_TTL_MS,
-  };
-}
-
-function getClearCookieOptions(): CookieOptions {
-  const isProd = process.env.NODE_ENV === 'production';
-  return {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
-    path: '/api/auth',
-  };
-}
-
-async function issueSessionTokens(
-  res: Response,
-  user: { id: string; username: string }
-): Promise<string> {
-  const accessToken = signAccessToken({
-    sub: user.id,
-    username: user.username,
-  });
-  const refreshToken = signRefreshToken(user.id);
-  const tokenHash = hashRefreshToken(refreshToken);
-
-  await prisma.refreshToken.create({
-    data: {
-      tokenHash,
-      userId: user.id,
-      expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-    },
-  });
-
-  res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
-  return accessToken;
-}
-
 /**
  * POST /api/auth/register
  */
 export async function register(
-  req: Request<unknown, unknown, RegisterInput>,
-  res: Response,
-  next: NextFunction
+    req: Request<unknown, unknown, RegisterInput>,
+    res: Response,
+    next: NextFunction
 ): Promise<void> {
   try {
     const { username, email, password, displayName } = req.body;
 
-    // Check username and email uniqueness (case-insensitive)
     const existingUser = await prisma.user.findFirst({
       where: {
         OR: [
@@ -91,11 +51,12 @@ export async function register(
 
     if (existingUser) {
       const isEmailConflict =
-        existingUser.email.toLowerCase() === email.toLowerCase();
+          existingUser.email.toLowerCase() === email.toLowerCase();
+
       res.status(409).json({
         error: isEmailConflict
-          ? 'Email is already registered'
-          : 'Username is already taken',
+            ? 'Email is already registered'
+            : 'Username is already taken',
         field: isEmailConflict ? 'email' : 'username',
       });
       return;
@@ -113,10 +74,13 @@ export async function register(
       select: PUBLIC_USER_SELECT,
     });
 
-    const accessToken = await issueSessionTokens(res, user);
+    const token = signAuthToken({
+      sub: user.id,
+      username: user.username,
+    });
 
     res.status(201).json({
-      accessToken,
+      token,
       user,
     });
   } catch (error) {
@@ -128,9 +92,9 @@ export async function register(
  * POST /api/auth/login
  */
 export async function login(
-  req: Request<unknown, unknown, LoginInput>,
-  res: Response,
-  next: NextFunction
+    req: Request<unknown, unknown, LoginInput>,
+    res: Response,
+    next: NextFunction
 ): Promise<void> {
   try {
     const { identifier, password } = req.body;
@@ -150,15 +114,19 @@ export async function login(
     }
 
     const isPasswordValid = await verifyPassword(password, user.passwordHash);
+
     if (!isPasswordValid) {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
 
-    const accessToken = await issueSessionTokens(res, user);
+    const token = signAuthToken({
+      sub: user.id,
+      username: user.username,
+    });
 
     res.status(200).json({
-      accessToken,
+      token,
       user: {
         id: user.id,
         username: user.username,
@@ -176,137 +144,123 @@ export async function login(
 }
 
 /**
- * POST /api/auth/refresh
- * Validates the HttpOnly refresh cookie, detects token reuse/replay,
- * rotates the refresh token in a DB transaction, and returns a fresh access token.
- */
-export async function refresh(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME] as
-      | string
-      | undefined;
-
-    if (!incomingToken) {
-      res.status(401).json({ error: 'Refresh token missing' });
-      return;
-    }
-
-    let payload;
-    try {
-      payload = verifyRefreshToken(incomingToken);
-    } catch {
-      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
-      res.status(401).json({ error: 'Invalid or expired refresh token' });
-      return;
-    }
-
-    const incomingHash = hashRefreshToken(incomingToken);
-    const storedToken = await prisma.refreshToken.findUnique({
-      where: { tokenHash: incomingHash },
-      include: {
-        user: {
-          select: PUBLIC_USER_SELECT,
-        },
-      },
-    });
-
-    if (!storedToken) {
-      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
-      res.status(401).json({ error: 'Refresh token not recognized' });
-      return;
-    }
-
-    // Reuse / replay detection: a previously revoked token was presented again
-    if (storedToken.revoked) {
-      await prisma.refreshToken.updateMany({
-        where: { userId: storedToken.userId, revoked: false },
-        data: { revoked: true },
-      });
-      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
-      res.status(401).json({
-        error: 'Refresh token reuse detected. All sessions have been revoked.',
-      });
-      return;
-    }
-
-    if (storedToken.expiresAt < new Date() || storedToken.userId !== payload.sub) {
-      await prisma.refreshToken.update({
-        where: { id: storedToken.id },
-        data: { revoked: true },
-      });
-      res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
-      res.status(401).json({ error: 'Refresh token expired' });
-      return;
-    }
-
-    // Rotate refresh token atomically: revoke old, insert new
-    const newRefreshToken = signRefreshToken(storedToken.user.id);
-    const newTokenHash = hashRefreshToken(newRefreshToken);
-
-    await prisma.$transaction([
-      prisma.refreshToken.update({
-        where: { id: storedToken.id },
-        data: { revoked: true },
-      }),
-      prisma.refreshToken.create({
-        data: {
-          tokenHash: newTokenHash,
-          userId: storedToken.user.id,
-          expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
-        },
-      }),
-    ]);
-
-    const newAccessToken = signAccessToken({
-      sub: storedToken.user.id,
-      username: storedToken.user.username,
-    });
-
-    res.cookie(REFRESH_COOKIE_NAME, newRefreshToken, getRefreshCookieOptions());
-    res.status(200).json({
-      accessToken: newAccessToken,
-      user: storedToken.user,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-/**
- * POST /api/auth/logout
- */
-export async function logout(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME] as
-      | string
-      | undefined;
-
-    if (incomingToken) {
-      const tokenHash = hashRefreshToken(incomingToken);
-      await prisma.refreshToken.updateMany({
-        where: { tokenHash, revoked: false },
-        data: { revoked: true },
-      });
-    }
-
-    res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions());
-    res.status(200).json({ message: 'Logged out successfully' });
-  } catch (error) {
-    next(error);
-  }
-}
-
-/**
  * GET /api/auth/me
  */
 export function getMe(req: Request, res: Response): void {
   res.status(200).json({ user: req.user });
+}
+
+/**
+ * POST /api/auth/forgot-password
+ * Generates a 6-digit OTP valid for 5 minutes and emails it if the account exists.
+ */
+export async function forgotPassword(
+  req: Request<unknown, unknown, ForgotPasswordInput>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { email } = req.body;
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { email: true },
+    });
+
+    if (user) {
+      const otp = createPasswordResetOtp(user.email);
+      await sendPasswordResetOtpEmail(user.email, otp);
+    }
+
+    res.status(200).json({
+      message: 'If an account with that email exists, a 6-digit code has been sent.',
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/auth/verify-otp
+ * Verifies the 6-digit OTP within the 5-minute window and 3-attempt limit.
+ */
+export function verifyResetOtp(
+  req: Request<unknown, unknown, VerifyOtpInput>,
+  res: Response
+): void {
+  const { email, otp } = req.body;
+  const result = verifyPasswordResetOtp(email, otp);
+
+  if (result.ok) {
+    res.status(200).json({ message: 'OTP verified. You may now set a new password.' });
+    return;
+  }
+
+  if (result.reason === 'max_attempts') {
+    res.status(400).json({
+      error: 'Too many failed attempts. Please request a new code.',
+      attemptsLeft: 0,
+    });
+    return;
+  }
+
+  if (result.reason === 'invalid') {
+    const left = result.attemptsLeft ?? 0;
+    res.status(400).json({
+      error: `Invalid code. ${left} ${left === 1 ? 'attempt' : 'attempts'} remaining.`,
+      attemptsLeft: left,
+    });
+    return;
+  }
+
+  res.status(400).json({
+    error: 'Code is invalid or has expired. Please request a new one.',
+  });
+}
+
+/**
+ * POST /api/auth/reset-password
+ * Updates the user's password after OTP verification and clears the OTP.
+ */
+export async function resetPassword(
+  req: Request<unknown, unknown, ResetPasswordInput>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { email, newPassword } = req.body;
+
+    if (!isPasswordResetVerified(email)) {
+      res.status(400).json({
+        error: 'Please verify your OTP first or request a new code.',
+      });
+      return;
+    }
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      clearPasswordResetOtp(email);
+      res.status(404).json({ error: 'Account not found' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    clearPasswordResetOtp(user.email);
+
+    res.status(200).json({
+      message: 'Password updated successfully. You can now log in.',
+    });
+  } catch (error) {
+    next(error);
+  }
 }

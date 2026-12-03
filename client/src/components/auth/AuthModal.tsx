@@ -1,13 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { X, Eye, EyeOff } from 'lucide-react';
 import { AxiosError } from 'axios';
+import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 
 interface ApiErrorPayload {
   error?: string;
   field?: string;
+  attemptsLeft?: number;
   details?: Array<{ field: string; message: string }>;
 }
+
+type ForgotStep = 'email' | 'otp' | 'password';
 
 export default function AuthModal() {
   const { authModal, openAuthModal, closeAuthModal, login, register } = useAuth();
@@ -19,8 +23,16 @@ export default function AuthModal() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
+  // Forgot-password state
+  const [forgotStep, setForgotStep] = useState<ForgotStep>('email');
+  const [resetEmail, setResetEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Reset form state whenever modal mode switches or closes
@@ -29,6 +41,20 @@ export default function AuthModal() {
     setFieldErrors({});
     setPassword('');
     setShowPassword(false);
+
+    if (authModal !== 'login') {
+      setFormSuccess(null);
+    }
+
+    if (authModal === 'forgot') {
+      setForgotStep('email');
+      setOtp('');
+      setNewPassword('');
+      setConfirmPassword('');
+      if (identifier.includes('@')) {
+        setResetEmail(identifier.trim());
+      }
+    }
   }, [authModal]);
 
   if (!authModal) {
@@ -36,6 +62,7 @@ export default function AuthModal() {
   }
 
   const isLogin = authModal === 'login';
+  const isForgot = authModal === 'forgot';
 
   function validateClientSide(): boolean {
     const errors: Record<string, string> = {};
@@ -72,6 +99,7 @@ export default function AuthModal() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setFormSuccess(null);
 
     if (!validateClientSide()) {
       return;
@@ -111,6 +139,269 @@ export default function AuthModal() {
     }
   }
 
+  async function handleSendOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const trimmedEmail = resetEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFieldErrors({ resetEmail: 'Please enter a valid email address' });
+      return;
+    }
+
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      await api.post('/auth/forgot-password', { email: trimmedEmail });
+      setOtp('');
+      setForgotStep('otp');
+      setFormSuccess(`A 6-digit code was sent to ${trimmedEmail}. It expires in 5 minutes.`);
+    } catch (err) {
+      const axiosErr = err as AxiosError<ApiErrorPayload>;
+      setFormError(axiosErr.response?.data?.error || 'Failed to send code. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const trimmedOtp = otp.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setFieldErrors({ otp: 'Please enter the 6-digit numeric code' });
+      return;
+    }
+
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      await api.post('/auth/verify-otp', {
+        email: resetEmail.trim(),
+        otp: trimmedOtp,
+      });
+      setForgotStep('password');
+      setFormSuccess('Code verified! Enter your new password below.');
+    } catch (err) {
+      const axiosErr = err as AxiosError<ApiErrorPayload>;
+      const data = axiosErr.response?.data;
+      setFormError(data?.error || 'Invalid or expired code.');
+
+      // If 3 attempts were exhausted, return to email step so they can request a new code
+      if (data?.attemptsLeft === 0) {
+        setForgotStep('email');
+        setOtp('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const errors: Record<string, string> = {};
+    if (newPassword.length < 8) {
+      errors.newPassword = 'Password must be at least 8 characters';
+    } else if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      errors.newPassword = 'Password must include both a letter and a number';
+    }
+    if (newPassword !== confirmPassword) {
+      errors.confirmPassword = 'Passwords do not match';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      await api.post('/auth/reset-password', {
+        email: resetEmail.trim(),
+        newPassword,
+      });
+
+      setIdentifier(resetEmail.trim());
+      setFormSuccess('Password updated! Please log in with your new password.');
+      openAuthModal('login');
+    } catch (err) {
+      const axiosErr = err as AxiosError<ApiErrorPayload>;
+      setFormError(axiosErr.response?.data?.error || 'Could not reset password. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function renderForgotPasswordForm() {
+    if (forgotStep === 'email') {
+      return (
+        <form onSubmit={handleSendOtp} noValidate>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-email">
+              Account Email
+            </label>
+            <input
+              id="reset-email"
+              type="email"
+              className="form-input"
+              placeholder="you@example.com"
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              autoComplete="email"
+              autoFocus
+            />
+            {fieldErrors.resetEmail && (
+              <div className="form-error">{fieldErrors.resetEmail}</div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+            style={{ width: '100%', padding: '11px 18px', fontSize: '0.95rem', marginTop: '4px' }}
+          >
+            {submitting ? 'Sending code...' : 'Send 6-Digit Code'}
+          </button>
+        </form>
+      );
+    }
+
+    if (forgotStep === 'otp') {
+      return (
+        <form onSubmit={handleVerifyOtp} noValidate>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-otp">
+              Verification Code
+            </label>
+            <input
+              id="reset-otp"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              className="form-input"
+              placeholder="123456"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              style={{ letterSpacing: '0.3em', fontWeight: 700, textAlign: 'center', fontSize: '1.1rem' }}
+              autoFocus
+            />
+            {fieldErrors.otp && <div className="form-error">{fieldErrors.otp}</div>}
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+            style={{ width: '100%', padding: '11px 18px', fontSize: '0.95rem', marginTop: '4px' }}
+          >
+            {submitting ? 'Verifying...' : 'Verify Code'}
+          </button>
+
+          <div style={{ marginTop: '12px', textAlign: 'center' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setFormSuccess(null);
+                setForgotStep('email');
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--reddit-blue)',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Use a different email or resend code
+            </button>
+          </div>
+        </form>
+      );
+    }
+
+    return (
+      <form onSubmit={handleResetPassword} noValidate>
+        <div className="form-group">
+          <label className="form-label" htmlFor="new-password">
+            New Password
+          </label>
+          <div style={{ position: 'relative' }}>
+            <input
+              id="new-password"
+              type={showPassword ? 'text' : 'password'}
+              className="form-input"
+              placeholder="Min 8 chars, letters & numbers"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              style={{ paddingRight: '42px' }}
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              style={{
+                position: 'absolute',
+                right: '10px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                padding: '4px',
+              }}
+            >
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
+          {fieldErrors.newPassword && (
+            <div className="form-error">{fieldErrors.newPassword}</div>
+          )}
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="confirm-new-password">
+            Confirm New Password
+          </label>
+          <input
+            id="confirm-new-password"
+            type={showPassword ? 'text' : 'password'}
+            className="form-input"
+            placeholder="Re-enter your new password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+          {fieldErrors.confirmPassword && (
+            <div className="form-error">{fieldErrors.confirmPassword}</div>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={submitting}
+          style={{ width: '100%', padding: '11px 18px', fontSize: '0.95rem', marginTop: '4px' }}
+        >
+          {submitting ? 'Updating password...' : 'Change Password'}
+        </button>
+      </form>
+    );
+  }
+
   return (
     <div
       className="modal-backdrop"
@@ -147,167 +438,219 @@ export default function AuthModal() {
             </span>
           </div>
           <h2 id="auth-modal-title" style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>
-            {isLogin ? 'Log In' : 'Sign Up'}
+            {isForgot ? 'Reset Password' : isLogin ? 'Log In' : 'Sign Up'}
           </h2>
           <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            {isLogin
-              ? 'Welcome back! Enter your credentials to continue.'
-              : 'Create your account to customize your profile and join discussions.'}
+            {isForgot
+              ? forgotStep === 'email'
+                ? 'Enter your email and we will send a 6-digit code valid for 5 minutes.'
+                : forgotStep === 'otp'
+                  ? 'Enter the 6-digit code sent to your email (up to 3 tries).'
+                  : 'Choose a strong new password for your account.'
+              : isLogin
+                ? 'Welcome back! Enter your credentials to continue.'
+                : 'Create your account to customize your profile and join discussions.'}
           </p>
         </div>
 
         {formError && <div className="alert alert-error">{formError}</div>}
+        {formSuccess && <div className="alert alert-success">{formSuccess}</div>}
 
-        <form onSubmit={handleSubmit} noValidate>
-          {isLogin ? (
-            <div className="form-group">
-              <label className="form-label" htmlFor="login-identifier">
-                Email or Username
-              </label>
-              <input
-                id="login-identifier"
-                type="text"
-                className="form-input"
-                placeholder="u/username or email@example.com"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                autoComplete="username"
-                autoFocus
-              />
-              {fieldErrors.identifier && (
-                <div className="form-error">{fieldErrors.identifier}</div>
-              )}
-            </div>
-          ) : (
-            <>
+        {isForgot ? (
+          renderForgotPasswordForm()
+        ) : (
+          <form onSubmit={handleSubmit} noValidate>
+            {isLogin ? (
               <div className="form-group">
-                <label className="form-label" htmlFor="reg-username">
-                  Username
+                <label className="form-label" htmlFor="login-identifier">
+                  Email or Username
                 </label>
                 <input
-                  id="reg-username"
+                  id="login-identifier"
                   type="text"
                   className="form-input"
-                  placeholder="e.g. alex_dev"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="u/username or email@example.com"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
                   autoComplete="username"
                   autoFocus
                 />
-                {fieldErrors.username && (
-                  <div className="form-error">{fieldErrors.username}</div>
+                {fieldErrors.identifier && (
+                  <div className="form-error">{fieldErrors.identifier}</div>
                 )}
               </div>
+            ) : (
+              <>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="reg-username">
+                    Username
+                  </label>
+                  <input
+                    id="reg-username"
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. alex_dev"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    autoComplete="username"
+                    autoFocus
+                  />
+                  {fieldErrors.username && (
+                    <div className="form-error">{fieldErrors.username}</div>
+                  )}
+                </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="reg-email">
-                  Email
-                </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  className="form-input"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                />
-                {fieldErrors.email && (
-                  <div className="form-error">{fieldErrors.email}</div>
-                )}
-              </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="reg-email">
+                    Email
+                  </label>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    className="form-input"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                  />
+                  {fieldErrors.email && (
+                    <div className="form-error">{fieldErrors.email}</div>
+                  )}
+                </div>
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="reg-display-name">
-                  Display Name <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>(optional)</span>
-                </label>
-                <input
-                  id="reg-display-name"
-                  type="text"
-                  className="form-input"
-                  placeholder="How your name appears on your profile"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-                {fieldErrors.displayName && (
-                  <div className="form-error">{fieldErrors.displayName}</div>
-                )}
-              </div>
-            </>
-          )}
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="auth-password">
-              Password
-            </label>
-            <div style={{ position: 'relative' }}>
-              <input
-                id="auth-password"
-                type={showPassword ? 'text' : 'password'}
-                className="form-input"
-                placeholder={isLogin ? 'Enter password' : 'Min 8 chars, letters & numbers'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={isLogin ? 'current-password' : 'new-password'}
-                style={{ paddingRight: '42px' }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                style={{
-                  position: 'absolute',
-                  right: '10px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  padding: '4px',
-                }}
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
-            {fieldErrors.password && (
-              <div className="form-error">{fieldErrors.password}</div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="reg-display-name">
+                    Display Name <span style={{ color: 'var(--text-secondary)', fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <input
+                    id="reg-display-name"
+                    type="text"
+                    className="form-input"
+                    placeholder="How your name appears on your profile"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                  />
+                  {fieldErrors.displayName && (
+                    <div className="form-error">{fieldErrors.displayName}</div>
+                  )}
+                </div>
+              </>
             )}
-          </div>
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
-            style={{ width: '100%', padding: '11px 18px', fontSize: '0.95rem', marginTop: '4px' }}
-          >
-            {submitting
-              ? isLogin
-                ? 'Logging in...'
-                : 'Creating account...'
-              : isLogin
-                ? 'Log In'
-                : 'Create Account'}
-          </button>
-        </form>
+            <div className="form-group">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label className="form-label" htmlFor="auth-password" style={{ marginBottom: 0 }}>
+                  Password
+                </label>
+                {isLogin && (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('forgot')}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--reddit-blue)',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0,
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <div style={{ position: 'relative' }}>
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="form-input"
+                  placeholder={isLogin ? 'Enter password' : 'Min 8 chars, letters & numbers'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={isLogin ? 'current-password' : 'new-password'}
+                  style={{ paddingRight: '42px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  style={{
+                    position: 'absolute',
+                    right: '10px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--text-secondary)',
+                    display: 'flex',
+                    padding: '4px',
+                  }}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+              {fieldErrors.password && (
+                <div className="form-error">{fieldErrors.password}</div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+              style={{ width: '100%', padding: '11px 18px', fontSize: '0.95rem', marginTop: '4px' }}
+            >
+              {submitting
+                ? isLogin
+                  ? 'Logging in...'
+                  : 'Creating account...'
+                : isLogin
+                  ? 'Log In'
+                  : 'Create Account'}
+            </button>
+          </form>
+        )}
 
         <p style={{ marginTop: '18px', marginBottom: 0, fontSize: '0.875rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-          {isLogin ? 'New to Reddit Clone? ' : 'Already have an account? '}
-          <button
-            type="button"
-            onClick={() => openAuthModal(isLogin ? 'register' : 'login')}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--reddit-blue)',
-              fontWeight: 700,
-              cursor: 'pointer',
-              padding: 0,
-            }}
-          >
-            {isLogin ? 'Sign Up' : 'Log In'}
-          </button>
+          {isForgot ? (
+            <>
+              Remember your password?{' '}
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--reddit-blue)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                Back to Log In
+              </button>
+            </>
+          ) : (
+            <>
+              {isLogin ? 'New to Reddit Clone? ' : 'Already have an account? '}
+              <button
+                type="button"
+                onClick={() => openAuthModal(isLogin ? 'register' : 'login')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--reddit-blue)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                {isLogin ? 'Sign Up' : 'Log In'}
+              </button>
+            </>
+          )}
         </p>
       </div>
     </div>

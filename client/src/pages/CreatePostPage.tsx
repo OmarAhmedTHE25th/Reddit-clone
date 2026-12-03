@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import {
   createPost,
   fetchCommunities,
@@ -11,7 +10,6 @@ import AppShell from '../components/layout/AppShell';
 export default function CreatePostPage() {
   const { community: communityParam } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, openAuthModal } = useAuth();
   const [communities, setCommunities] = useState<CommunitySummary[]>([]);
   const [community, setCommunity] = useState(communityParam ?? '');
   const [type, setType] = useState<'TEXT' | 'LINK'>('TEXT');
@@ -55,22 +53,6 @@ export default function CreatePostPage() {
     }
   }
 
-  if (!isAuthenticated) {
-    return (
-      <AppShell>
-        <div className="empty-state">
-          <h2>Log in to create a post</h2>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => openAuthModal('login')}
-          >
-            Log in
-          </button>
-        </div>
-      </AppShell>
-    );
-  }
 
   const disabled =
     !community || !title.trim() || (type === 'LINK' && !url) || submitting;

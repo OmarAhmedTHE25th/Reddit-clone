@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuthAction } from './useAuthAction';
 import { fetchPost, votePost } from '../api/posts';
 
 interface Votable {
@@ -12,7 +12,7 @@ export function useVote(
   post: Votable,
   onChange?: (score: number, myVote: number) => void
 ) {
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const runIfAuthenticated = useAuthAction();
   const [score, setScore] = useState(post.score);
   const [myVote, setMyVote] = useState(post.myVote);
   const [error, setError] = useState<string | null>(null);
@@ -61,12 +61,8 @@ export function useVote(
   }
 
   function vote(next: -1 | 0 | 1) {
-    if (!isAuthenticated) {
-      openAuthModal('login');
-      return;
-    }
-
-    const delta = next - targetRef.current;
+    runIfAuthenticated(() => {
+      const delta = next - targetRef.current;
     targetRef.current = next;
     setMyVote(next);
     setScore((current) => current + delta);
@@ -74,6 +70,7 @@ export function useVote(
     if (!runningRef.current) {
       void flush();
     }
+    });
   }
 
   return { score, myVote, vote, error };
