@@ -7,9 +7,13 @@ import {
   searchPosts,
   updatePost,
   applyPostVote,
+  listSavedPosts,
+  savePost,
+  unsavePost,
 } from '../services/post.service.js';
 import type {
   CreatePostInput,
+  SavedPostsQuery,
   SearchPostsQuery,
   UpdatePostInput,
 } from '../validations/post.validation.js';
@@ -112,6 +116,44 @@ export async function voteOnPost(
       req.body.value
     );
     res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getSavedPosts(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { cursor, limit } = res.locals.validatedQuery as SavedPostsQuery;
+    const result = await listSavedPosts(req.user!.id, { cursor, limit });
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function savePostById(
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    res.status(200).json(await savePost(req.user!.id, req.params.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function unsavePostById(
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    res.status(200).json(await unsavePost(req.user!.id, req.params.id));
   } catch (error) {
     next(error);
   }

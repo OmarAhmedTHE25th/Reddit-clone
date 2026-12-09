@@ -31,7 +31,7 @@ const postInclude = {
 } satisfies Prisma.PostInclude;
 
 type PostWithRelations = Prisma.PostGetPayload<{ include: typeof postInclude }>;
-type HydratedPost = PostWithRelations & { myVote: number };
+type HydratedPost = PostWithRelations & { myVote: number; saved: boolean };
 
 export interface PostDto {
   id: string;
@@ -46,6 +46,7 @@ export interface PostDto {
   score: number;
   commentCount: number;
   myVote: number;
+  saved: boolean;
   status: string;
   author: PostWithRelations['author'];
   community: PostWithRelations['community'];
@@ -116,6 +117,7 @@ function toPostDto(post: HydratedPost, viewerJoined: boolean): PostDto {
     score: post.score,
     commentCount: post.commentCount,
     myVote: post.myVote,
+    saved: post.saved,
     status: post.status,
     author: post.author,
     community: post.community,
@@ -132,17 +134,25 @@ async function hydratePosts(
     include: postInclude,
   });
 
-  const votes = viewerId
-    ? await prisma.postVote.findMany({
-        where: { userId: viewerId, postId: { in: ids } },
-        select: { postId: true, value: true },
-      })
-    : [];
+  const [votes, saves] = viewerId
+    ? await Promise.all([
+        prisma.postVote.findMany({
+          where: { userId: viewerId, postId: { in: ids } },
+          select: { postId: true, value: true },
+        }),
+        prisma.savedPost.findMany({
+          where: { userId: viewerId, postId: { in: ids } },
+          select: { postId: true },
+        }),
+      ])
+    : [[], []];
 
   const voteMap = new Map(votes.map((vote) => [vote.postId, vote.value]));
+  const savedIds = new Set(saves.map((save) => save.postId));
   return posts.map((post) => ({
     ...post,
     myVote: voteMap.get(post.id) ?? 0,
+    saved: savedIds.has(post.id),
   }));
 }
 
@@ -344,7 +354,7 @@ export async function getPost(
   });
   if (!post) throw new HttpError(404, 'Post not found');
 
-  const [vote, membership] = await Promise.all([
+  const [vote, membership, save] = await Promise.all([
     viewerId
       ? prisma.postVote.findUnique({
           where: { userId_postId: { userId: viewerId, postId } },
@@ -362,6 +372,12 @@ export async function getPost(
           select: { role: true },
         })
       : null,
+    viewerId
+      ? prisma.savedPost.findUnique({
+          where: { userId_postId: { userId: viewerId, postId } },
+          select: { postId: true },
+        })
+      : null,
   ]);
 
   const viewerIsModerator = Boolean(
@@ -370,7 +386,10 @@ export async function getPost(
   );
 
   return {
-    ...toPostDto({ ...post, myVote: vote?.value ?? 0 }, Boolean(membership)),
+    ...toPostDto(
+      { ...post, myVote: vote?.value ?? 0, saved: Boolean(save) },
+      Boolean(membership)
+    ),
     viewerIsModerator,
   };
 }
@@ -494,6 +513,128 @@ export async function removePost(postId: string, userId: string): Promise<void> 
     where: { id: postId },
     data: { status: 'REMOVED' },
   });
+}
+
+export interface SaveResult {
+  saved: boolean;
+}
+
+/**
+ * Bookmarks a post for the user. Idempotent: saving twice is a no-op.
+ * Only live posts can be saved, but an existing bookmark survives if the
+ * post is later deleted or removed (it is just hidden from the Saved list).
+ */
+export async function savePost(
+  userId: string,
+  postId: string
+): Promise<SaveResult> {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    select: { status: true },
+  });
+  if (!post) throw new HttpError(404, 'Post not found');
+  if (post.status !== 'ACTIVE') {
+    throw new HttpError(409, 'You cannot save this post');
+  }
+
+  await prisma.savedPost.upsert({
+    where: { userId_postId: { userId, postId } },
+    update: {},
+    create: { userId, postId },
+  });
+  return { saved: true };
+}
+
+/** Removes a bookmark. Idempotent: unsaving a post that isn't saved is fine. */
+export async function unsavePost(
+  userId: string,
+  postId: string
+): Promise<SaveResult> {
+  await prisma.savedPost.deleteMany({ where: { userId, postId } });
+  return { saved: false };
+}
+
+interface SavedCursor {
+  v: 1;
+  at: string;
+  id: string;
+}
+
+function encodeSavedCursor(cursor: SavedCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url');
+}
+
+function decodeSavedCursor(raw: string): SavedCursor | null {
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(raw, 'base64url').toString('utf8')
+    ) as Partial<SavedCursor>;
+    if (
+      parsed.v !== 1 ||
+      typeof parsed.at !== 'string' ||
+      typeof parsed.id !== 'string' ||
+      Number.isNaN(Date.parse(parsed.at))
+    ) {
+      return null;
+    }
+    return parsed as SavedCursor;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The viewer's saved posts, most recently saved first, keyset-paginated on
+ * (savedAt, postId). Deleted and removed posts are left out.
+ */
+export async function listSavedPosts(
+  userId: string,
+  options: { cursor?: string; limit: number }
+): Promise<PageResult> {
+  const cursor = options.cursor ? decodeSavedCursor(options.cursor) : null;
+  if (options.cursor && !cursor) {
+    throw new HttpError(400, 'Invalid cursor');
+  }
+
+  const after: Prisma.SavedPostWhereInput = cursor
+    ? {
+        OR: [
+          { createdAt: { lt: new Date(cursor.at) } },
+          { createdAt: new Date(cursor.at), postId: { lt: cursor.id } },
+        ],
+      }
+    : {};
+
+  const rows = await prisma.savedPost.findMany({
+    where: { userId, post: { status: 'ACTIVE' }, ...after },
+    orderBy: [{ createdAt: 'desc' }, { postId: 'desc' }],
+    take: options.limit + 1,
+    select: { postId: true, createdAt: true },
+  });
+
+  const hasMore = rows.length > options.limit;
+  const page = hasMore ? rows.slice(0, options.limit) : rows;
+  const ids = page.map((row) => row.postId);
+
+  const hydrated = ids.length ? await hydratePosts(ids, userId) : [];
+  const byId = new Map(hydrated.map((post) => [post.id, post]));
+  const joined = await joinedCommunityIds(
+    userId,
+    [...new Set(hydrated.map((post) => post.communityId))]
+  );
+
+  const items = ids
+    .map((id) => byId.get(id))
+    .filter((post): post is HydratedPost => Boolean(post))
+    .map((post) => toPostDto(post, joined.has(post.communityId)));
+
+  const last = page[page.length - 1];
+  const nextCursor =
+    hasMore && last
+      ? encodeSavedCursor({ v: 1, at: last.createdAt.toISOString(), id: last.postId })
+      : null;
+
+  return { items, nextCursor };
 }
 
 export interface VoteResult {

@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Calendar, Edit3, MessageCircle, MessageSquare, FileText, Users } from 'lucide-react';
+import { Bookmark, Calendar, Edit3, MessageCircle, MessageSquare, FileText, Users } from 'lucide-react';
 import { AxiosError } from 'axios';
 import api, { PublicProfileUser } from '../api/axios';
-import { fetchUserPosts, type PostDto } from '../api/posts';
+import { fetchSavedPosts, fetchUserPosts, type PostDto } from '../api/posts';
 import UserAvatar from '../components/common/UserAvatar';
 import CommunityIcon from '../components/common/CommunityIcon';
 import PostCard from '../components/feed/PostCard';
 import { useAuth } from '../context/AuthContext';
 
-type ProfileTab = 'overview' | 'posts' | 'comments';
+type ProfileTab = 'overview' | 'posts' | 'comments' | 'saved';
 
 /*!
 * @brief Public Reddit-style user profile page mounted at `/u/:username`
@@ -34,6 +34,13 @@ export default function ProfilePage() {
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // The viewer's own bookmarks. Only shown on their own profile, loaded on first open of the tab.
+  const [savedPosts, setSavedPosts] = useState<PostDto[]>([]);
+  const [savedCursor, setSavedCursor] = useState<string | null>(null);
+  const [savedLoaded, setSavedLoaded] = useState(false);
+  const [savedLoading, setSavedLoading] = useState(false);
+  const [savedError, setSavedError] = useState<string | null>(null);
 
   // Fetch profile metadata whenever the `:username` route parameter changes
   useEffect(() => {
@@ -71,6 +78,60 @@ export default function ProfilePage() {
       isMounted = false;
     };
   }, [username]);
+
+  // Reset the tab and the saved list when moving to another profile
+  useEffect(() => {
+    setActiveTab('overview');
+    setSavedPosts([]);
+    setSavedCursor(null);
+    setSavedLoaded(false);
+    setSavedError(null);
+  }, [username]);
+
+  const isOwnProfile = Boolean(profile?.isOwnProfile);
+
+  // Fetch bookmarks the first time the Saved tab is opened
+  useEffect(() => {
+    if (activeTab !== 'saved' || !isOwnProfile || savedLoaded) return;
+
+    let isMounted = true;
+    setSavedLoading(true);
+    setSavedError(null);
+    fetchSavedPosts({ limit: 25 })
+      .then((page) => {
+        if (!isMounted) return;
+        setSavedPosts(page.items);
+        setSavedCursor(page.nextCursor);
+        setSavedLoaded(true);
+      })
+      .catch(() => {
+        if (isMounted) setSavedError('Could not load saved posts.');
+      })
+      .finally(() => {
+        if (isMounted) setSavedLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab, isOwnProfile, savedLoaded]);
+
+  async function loadMoreSaved() {
+    if (!savedCursor || savedLoading) return;
+    setSavedLoading(true);
+    try {
+      const page = await fetchSavedPosts({ cursor: savedCursor, limit: 25 });
+      setSavedPosts((previous) => {
+        const seen = new Set(previous.map((post) => post.id));
+        return [...previous, ...page.items.filter((post) => !seen.has(post.id))];
+      });
+      setSavedCursor(page.nextCursor);
+    } catch {
+      setSavedError('Could not load more saved posts.');
+    } finally {
+      setSavedLoading(false);
+    }
+  }
 
   // Load the first page of this user's posts sorted newest-first
   useEffect(() => {
@@ -129,6 +190,7 @@ export default function ProfilePage() {
   // Optimistically remove a deleted post and decrement the sidebar counter without a full refetch
   function handlePostDeleted(id: string) {
     setPosts((previous) => previous.filter((post) => post.id !== id));
+    setSavedPosts((previous) => previous.filter((post) => post.id !== id));
     setProfile((previous) =>
       previous
         ? {
@@ -186,7 +248,11 @@ export default function ProfilePage() {
                 borderBottom: '1px solid var(--border-color)',
               }}
             >
-              {(['overview', 'posts', 'comments'] as ProfileTab[]).map((tab) => (
+              {(
+                (profile.isOwnProfile
+                  ? ['overview', 'posts', 'comments', 'saved']
+                  : ['overview', 'posts', 'comments']) as ProfileTab[]
+              ).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -207,7 +273,51 @@ export default function ProfilePage() {
               ))}
             </div>
 
-            {activeTab === 'comments' ? (
+            {activeTab === 'saved' ? (
+              savedLoading && savedPosts.length === 0 ? (
+                <div className="card-body">Loading saved posts...</div>
+              ) : savedError && savedPosts.length === 0 ? (
+                <div className="card-body">{savedError}</div>
+              ) : savedPosts.length === 0 ? (
+                <div className="card-body" style={{ textAlign: 'center', padding: '48px 24px' }}>
+                  <Bookmark size={28} color="var(--text-secondary)" />
+                  <p style={{ margin: '8px 0 6px', fontWeight: 600 }}>
+                    No saved posts yet
+                  </p>
+                  <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                    Tap Save on any post to keep it here. Only you can see this tab.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <div className="post-list-card">
+                    {savedPosts.map((post) => (
+                      <PostCard
+                        key={post.id}
+                        post={post}
+                        onDeleted={handlePostDeleted}
+                      />
+                    ))}
+                  </div>
+                  {savedCursor && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ margin: '12px 16px' }}
+                      onClick={loadMoreSaved}
+                      disabled={savedLoading}
+                    >
+                      {savedLoading ? 'Loading...' : 'Load more'}
+                    </button>
+                  )}
+                  {savedError && (
+                    <p style={{ margin: '0 16px 12px', fontSize: '0.8rem', color: 'var(--upvote)' }}>
+                      {savedError}
+                    </p>
+                  )}
+                </div>
+              )
+            ) : activeTab === 'comments' ? (
               <div className="card-body" style={{ textAlign: 'center', padding: '48px 24px' }}>
                 <p style={{ margin: '0 0 6px', fontWeight: 600 }}>
                   Comments are not available yet

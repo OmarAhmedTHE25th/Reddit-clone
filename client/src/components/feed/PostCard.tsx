@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useVote } from '../../hooks/useVote';
+import { useSave } from '../../hooks/useSave';
 import {
   deletePost,
   joinCommunity,
@@ -26,6 +27,7 @@ import {
 } from '../../utils/format';
 import CommunityIcon from '../common/CommunityIcon';
 import VotePill from './VotePill';
+import SaveButton from './SaveButton';
 
 interface Props {
   post: PostDto;
@@ -44,6 +46,7 @@ export default function PostCard({
   const { score, myVote, vote, error: voteError } = useVote(post, (nextScore, nextVote) =>
     onVoteChange?.(post.id, nextScore, nextVote)
   );
+  const { saved, toggle: toggleSave, error: saveError } = useSave(post);
 
   const [joined, setJoined] = useState(post.viewerJoined);
   const [copied, setCopied] = useState(false);
@@ -218,10 +221,16 @@ export default function PostCard({
           <Share size={18} />
           <span>{copied ? 'Copied' : 'Share'}</span>
         </button>
+
+        {post.status === 'ACTIVE' && (
+          <SaveButton saved={saved} onToggle={toggleSave} />
+        )}
       </div>
 
-      {(voteError || actionError) && (
-        <p className="post-action-error">{voteError ?? actionError}</p>
+      {(voteError || saveError || actionError) && (
+        <p className="post-action-error">
+          {voteError ?? saveError ?? actionError}
+        </p>
       )}
     </article>
   );
