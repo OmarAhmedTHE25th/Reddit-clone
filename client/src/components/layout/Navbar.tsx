@@ -2,8 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Settings, LogOut, MessageCircle, User as UserIcon } from 'lucide-react';
 import api, { AuthUser } from '../../api/axios';
+import { fetchCommunities, type CommunitySummary } from '../../api/posts';
 import { useAuth } from '../../context/AuthContext';
 import UserAvatar from '../common/UserAvatar';
+import CommunityIcon from '../common/CommunityIcon';
 import { useUnreadMessages } from '../../hooks/useUnreadMessages';
 
 export default function Navbar() {
@@ -12,7 +14,8 @@ export default function Navbar() {
   const unreadMessages = useUnreadMessages(isAuthenticated);
 
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<AuthUser[]>([]);
+  const [communityResults, setCommunityResults] = useState<CommunitySummary[]>([]);
+  const [userResults, setUserResults] = useState<AuthUser[]>([]);
   const [searching, setSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -28,11 +31,12 @@ export default function Navbar() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Debounced live user search
+  // Debounced live search across both communities and users
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      setResults([]);
+      setCommunityResults([]);
+      setUserResults([]);
       setSearching(false);
       return;
     }
@@ -40,12 +44,17 @@ export default function Navbar() {
     const timer = setTimeout(async () => {
       try {
         setSearching(true);
-        const res = await api.get<{ users: AuthUser[] }>('/users/search', {
-          params: { q: trimmed, limit: 5 },
-        });
-        setResults(res.data.users);
+        const [communities, usersRes] = await Promise.all([
+          fetchCommunities(trimmed, 4),
+          api.get<{ users: AuthUser[] }>('/users/search', {
+            params: { q: trimmed, limit: 4 },
+          }),
+        ]);
+        setCommunityResults(communities);
+        setUserResults(usersRes.data.users);
       } catch {
-        setResults([]);
+        setCommunityResults([]);
+        setUserResults([]);
       } finally {
         setSearching(false);
       }
@@ -61,10 +70,14 @@ export default function Navbar() {
     setShowDropdown(false);
     navigate(`/search?q=${encodeURIComponent(trimmed)}`);
   }
+
   async function handleLogout() {
     logout();
     navigate('/');
   }
+
+  const hasDropdownResults =
+    communityResults.length > 0 || userResults.length > 0;
 
   return (
     <header className="navbar">
@@ -78,14 +91,14 @@ export default function Navbar() {
           <Search size={18} color="var(--text-secondary)" />
           <input
             type="search"
-            placeholder="Search users (u/username or display name)..."
+            placeholder="Search Reddit (communities, posts, users)..."
             value={query}
             onFocus={() => setShowDropdown(true)}
             onChange={(e) => {
               setQuery(e.target.value);
               setShowDropdown(true);
             }}
-            aria-label="Search users"
+            aria-label="Search communities, posts, and users"
           />
         </form>
 
@@ -93,45 +106,116 @@ export default function Navbar() {
           <div className="search-dropdown">
             {searching ? (
               <div style={{ padding: '12px 14px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Searching users...
+                Searching...
               </div>
-            ) : results.length === 0 ? (
+            ) : !hasDropdownResults ? (
               <div style={{ padding: '12px 14px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                No users found for &ldquo;{query.trim()}&rdquo;
+                No communities or users found for &ldquo;{query.trim()}&rdquo;
               </div>
             ) : (
               <>
-                {results.map((u) => (
-                  <div
-                    key={u.id}
-                    className="search-dropdown-item"
-                    onClick={() => {
-                      setShowDropdown(false);
-                      setQuery('');
-                      navigate(`/u/${u.username}`);
-                    }}
-                  >
-                    <UserAvatar username={u.username} avatarUrl={u.avatarUrl} size={32} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
-                        u/{u.username}
-                      </div>
-                      {u.displayName && (
-                        <div
-                          style={{
-                            fontSize: '0.8rem',
-                            color: 'var(--text-secondary)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {u.displayName}
-                        </div>
-                      )}
+                {communityResults.length > 0 && (
+                  <>
+                    <div
+                      style={{
+                        padding: '8px 14px 4px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Communities
                     </div>
-                  </div>
-                ))}
+                    {communityResults.map((c) => (
+                      <div
+                        key={c.id}
+                        className="search-dropdown-item"
+                        onClick={() => {
+                          setShowDropdown(false);
+                          setQuery('');
+                          navigate(`/r/${c.name}`);
+                        }}
+                      >
+                        <CommunityIcon
+                          name={c.name}
+                          iconUrl={c.iconUrl ?? null}
+                          size={32}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                            r/{c.name}
+                          </div>
+                          {typeof c.memberCount === 'number' && (
+                            <div
+                              style={{
+                                fontSize: '0.8rem',
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              {c.memberCount}{' '}
+                              {c.memberCount === 1 ? 'member' : 'members'}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                {userResults.length > 0 && (
+                  <>
+                    <div
+                      style={{
+                        padding: '8px 14px 4px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: 'var(--text-secondary)',
+                        borderTop:
+                          communityResults.length > 0
+                            ? '1px solid var(--border-color)'
+                            : 'none',
+                      }}
+                    >
+                      People
+                    </div>
+                    {userResults.map((u) => (
+                      <div
+                        key={u.id}
+                        className="search-dropdown-item"
+                        onClick={() => {
+                          setShowDropdown(false);
+                          setQuery('');
+                          navigate(`/u/${u.username}`);
+                        }}
+                      >
+                        <UserAvatar username={u.username} avatarUrl={u.avatarUrl} size={32} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                            u/{u.username}
+                          </div>
+                          {u.displayName && (
+                            <div
+                              style={{
+                                fontSize: '0.8rem',
+                                color: 'var(--text-secondary)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {u.displayName}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+
                 <button
                   type="button"
                   onClick={handleSearchSubmit}

@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { AuthUser } from '../api/axios';
 import {
+  fetchCommunities,
   searchPosts as searchPostsApi,
+  type CommunitySummary,
   type SearchPostsResponse,
 } from '../api/posts';
 import UserAvatar from '../components/common/UserAvatar';
+import CommunityIcon from '../components/common/CommunityIcon';
 import PostCard from '../components/feed/PostCard';
 import CommunityFilter, {
   formatCommunityParam,
@@ -26,7 +29,7 @@ interface UsersResponse {
 }
 
 /*!
-* @brief Combined Posts & People search results page mounted at `/search?q=...&page=1`
+* @brief Combined Posts, Communities & People search results page mounted at `/search?q=...&page=1`
 *
 * State is driven directly from URL query params (`useSearchParams`) so searches are
 * shareable, bookmarkable, and work naturally with browser Back/Forward navigation.
@@ -35,10 +38,11 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') || '';
   const page = Math.max(1, Number(searchParams.get('page') || 1)); // Clamp invalid/negative page params to 1
-  // Optional `community=a,b` filter; only narrows post results, not people
-  const communities = parseCommunityParam(searchParams.get('community'));
-  const community = formatCommunityParam(communities);
+  // Optional `community=a,b` filter; only narrows post results, not communities or people
+  const selectedCommunities = parseCommunityParam(searchParams.get('community'));
+  const community = formatCommunityParam(selectedCommunities);
 
+  const [matchingCommunities, setMatchingCommunities] = useState<CommunitySummary[]>([]);
   const [users, setUsers] = useState<UsersResponse | null>(null);
   const [posts, setPosts] = useState<SearchPostsResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,6 +51,7 @@ export default function SearchPage() {
   useEffect(() => {
     const trimmed = q.trim();
     if (!trimmed) {
+      setMatchingCommunities([]);
       setUsers(null);
       setPosts(null);
       return;
@@ -58,8 +63,9 @@ export default function SearchPage() {
         setLoading(true);
         setError(null);
 
-        // Fetch matching users and posts concurrently rather than sequentially
-        const [usersRes, postsRes] = await Promise.all([
+        // Fetch matching communities, users, and posts concurrently rather than sequentially
+        const [communitiesRes, usersRes, postsRes] = await Promise.all([
+          fetchCommunities(trimmed, 10),
           api.get<UsersResponse>('/users/search', {
             params: { q: trimmed, page, limit: 10 },
           }),
@@ -67,6 +73,7 @@ export default function SearchPage() {
         ]);
 
         if (isMounted) {
+          setMatchingCommunities(communitiesRes);
           setUsers(usersRes.data);
           setPosts(postsRes);
         }
@@ -126,13 +133,16 @@ export default function SearchPage() {
         </h1>
         {/* Kept outside the results so it stays open while results reload */}
         {q.trim() && (
-          <CommunityFilter selected={communities} onChange={handleCommunities} />
+          <CommunityFilter
+            selected={selectedCommunities}
+            onChange={handleCommunities}
+          />
         )}
       </div>
 
       {!q.trim() ? (
         <div className="card card-body">
-          Search for posts, usernames, or display names using the bar above.
+          Search for communities, posts, usernames, or display names using the bar above.
         </div>
       ) : loading ? (
         <div className="card card-body">Searching...</div>
@@ -140,6 +150,76 @@ export default function SearchPage() {
         <div className="alert alert-error">{error}</div>
       ) : (
         <>
+          {/* Matching communities */}
+          <section className="search-section">
+            <h2 className="search-section-title">Communities</h2>
+
+            {matchingCommunities.length > 0 ? (
+              <div className="card">
+                {matchingCommunities.map((c, idx) => (
+                  <Link
+                    key={c.id}
+                    to={`/r/${c.name}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      padding: '14px 18px',
+                      borderTop:
+                        idx === 0 ? 'none' : '1px solid var(--border-color)',
+                    }}
+                  >
+                    <CommunityIcon
+                      name={c.name}
+                      iconUrl={c.iconUrl ?? null}
+                      size={44}
+                    />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
+                        r/{c.name}
+                      </div>
+                      {typeof c.memberCount === 'number' && (
+                        <div
+                          style={{
+                            fontSize: '0.82rem',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {c.memberCount}{' '}
+                          {c.memberCount === 1 ? 'member' : 'members'}
+                        </div>
+                      )}
+                      {c.description && (
+                        <p
+                          style={{
+                            margin: '4px 0 0',
+                            fontSize: '0.85rem',
+                            color: 'var(--text-secondary)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {c.description}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className="btn btn-outline-blue"
+                      style={{ padding: '6px 14px', fontSize: '0.8rem' }}
+                    >
+                      View Community
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="card card-body">
+                No communities matched <strong>{q}</strong>.
+              </div>
+            )}
+          </section>
+
           {/* Matching posts */}
           <section className="search-section">
             <h2 className="search-section-title">Posts</h2>
@@ -157,8 +237,8 @@ export default function SearchPage() {
             ) : (
               <div className="card card-body">
                 No posts matched <strong>{q}</strong>
-                {communities.length > 0 &&
-                  ` in ${communities.map((name) => `r/${name}`).join(', ')}`}
+                {selectedCommunities.length > 0 &&
+                  ` in ${selectedCommunities.map((name) => `r/${name}`).join(', ')}`}
                 .
               </div>
             )}
