@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -24,8 +24,8 @@ import AppShell from '../components/layout/AppShell';
 import VotePill from '../components/feed/VotePill';
 import SaveButton from '../components/feed/SaveButton';
 import CommunityIcon from '../components/common/CommunityIcon';
-import UserAvatar from '../components/common/UserAvatar';
 import { PostSummarizer } from '../components/PostSummarizer';
+import CommentSection from '../components/comments/CommentSection';
 
 export default function PostPage() {
   const { postId = '' } = useParams();
@@ -94,6 +94,15 @@ function PostDetail({
   const isAuthor = user?.id === post.author.id;
   const canEdit = isAuthor && post.status === 'ACTIVE';
   const tldr = splitTldr(post.title);
+
+  const updateCommentCount = useCallback(
+    (commentCount: number) => {
+      if (commentCount !== post.commentCount) {
+        onChanged({ ...post, commentCount });
+      }
+    },
+    [onChanged, post]
+  );
 
   function stopEditing() {
     setEditing(false);
@@ -231,9 +240,9 @@ function PostDetail({
         )}
         <div className="post-actions">
           <VotePill score={score} value={myVote} onVote={vote} />
-          <span className="action-pill">
+          <a href="#comments" className="action-pill">
             <MessageSquare size={18} /> {formatScore(post.commentCount)}
-          </span>
+          </a>
           <button type="button" className="action-pill" onClick={handleShare}>
             <Share size={18} /> {copied ? 'Copied' : 'Share'}
           </button>
@@ -279,23 +288,7 @@ function PostDetail({
           </div>
         )}
       </article>
-      <section className="comments-card">
-        <h2 className="comments-title">
-          {formatScore(post.commentCount)} comments
-        </h2>
-        <div className="comment-composer-placeholder">
-          <UserAvatar
-            username={user?.username ?? 'guest'}
-            avatarUrl={user?.avatarUrl ?? null}
-            size={32}
-          />
-          <span>Add a comment</span>
-        </div>
-        <p className="muted">
-          Comment threads are handled by the comments module and will appear
-          here.
-        </p>
-      </section>
+      <CommentSection post={post} onCountChange={updateCommentCount} />
     </AppShell>
   );
 }

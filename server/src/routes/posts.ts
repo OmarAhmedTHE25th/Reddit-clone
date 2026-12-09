@@ -10,6 +10,10 @@ import {
   searchPostsByQuery,
   voteOnPost,
 } from '../controllers/post.controller.js';
+import {
+  createPostComment,
+  listPostComments,
+} from '../controllers/comment.controller.js';
 import { requireAuth, optionalAuth } from '../middlewares/auth.middleware.js';
 import { validateBody, validateQuery } from '../middlewares/validate.middleware.js';
 import {
@@ -18,6 +22,10 @@ import {
   updatePostSchema,
   voteSchema,
 } from '../validations/post.validation.js';
+import {
+  createCommentSchema,
+  listCommentsQuerySchema,
+} from '../validations/comment.validation.js';
 
 const router = Router();
 
@@ -41,5 +49,17 @@ router.post('/:id/remove', requireAuth, removePostById);
 router.put('/:id/save', requireAuth, savePostById);
 router.delete('/:id/save', requireAuth, unsavePostById);
 router.put('/:id/vote', requireAuth, validateBody(voteSchema), voteOnPost);
+router.get(
+  '/:id/comments',
+  optionalAuth,
+  validateQuery(listCommentsQuerySchema),
+  listPostComments
+);
+router.post(
+  '/:id/comments',
+  requireAuth,
+  validateBody(createCommentSchema),
+  createPostComment
+);
 
 export default router;
