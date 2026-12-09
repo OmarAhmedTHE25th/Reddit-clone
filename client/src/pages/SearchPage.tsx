@@ -7,6 +7,10 @@ import {
 } from '../api/posts';
 import UserAvatar from '../components/common/UserAvatar';
 import PostCard from '../components/feed/PostCard';
+import CommunityFilter, {
+  formatCommunityParam,
+  parseCommunityParam,
+} from '../components/feed/CommunityFilter';
 
 // Matches the paginated response shape from `GET /api/users/search`
 interface UsersResponse {
@@ -31,6 +35,9 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') || '';
   const page = Math.max(1, Number(searchParams.get('page') || 1)); // Clamp invalid/negative page params to 1
+  // Optional `community=a,b` filter; only narrows post results, not people
+  const communities = parseCommunityParam(searchParams.get('community'));
+  const community = formatCommunityParam(communities);
 
   const [users, setUsers] = useState<UsersResponse | null>(null);
   const [posts, setPosts] = useState<SearchPostsResponse | null>(null);
@@ -56,7 +63,7 @@ export default function SearchPage() {
           api.get<UsersResponse>('/users/search', {
             params: { q: trimmed, page, limit: 10 },
           }),
-          searchPostsApi(trimmed, page, 10),
+          searchPostsApi(trimmed, page, 10, community),
         ]);
 
         if (isMounted) {
@@ -78,10 +85,22 @@ export default function SearchPage() {
     return () => {
       isMounted = false;
     };
-  }, [q, page]);
+  }, [q, page, community]);
 
   function goToPage(nextPage: number) {
-    setSearchParams({ q, page: String(nextPage) });
+    const params = new URLSearchParams(searchParams);
+    params.set('page', String(nextPage));
+    setSearchParams(params);
+  }
+
+  // Changing the community filter starts again from page 1
+  function handleCommunities(next: string[]) {
+    const params = new URLSearchParams(searchParams);
+    const value = formatCommunityParam(next);
+    if (value) params.set('community', value);
+    else params.delete('community');
+    params.delete('page');
+    setSearchParams(params);
   }
 
   // Optimistically remove a deleted post from local state without refetching the whole search page
@@ -101,9 +120,15 @@ export default function SearchPage() {
 
   return (
     <div className="page-container" style={{ maxWidth: '760px' }}>
-      <h1 style={{ fontSize: '1.3rem', margin: '0 0 16px' }}>
-        Results for &ldquo;{q}&rdquo;
-      </h1>
+      <div className="search-header">
+        <h1 style={{ fontSize: '1.3rem', margin: 0 }}>
+          Results for &ldquo;{q}&rdquo;
+        </h1>
+        {/* Kept outside the results so it stays open while results reload */}
+        {q.trim() && (
+          <CommunityFilter selected={communities} onChange={handleCommunities} />
+        )}
+      </div>
 
       {!q.trim() ? (
         <div className="card card-body">
@@ -131,7 +156,10 @@ export default function SearchPage() {
               </div>
             ) : (
               <div className="card card-body">
-                No posts matched <strong>{q}</strong>.
+                No posts matched <strong>{q}</strong>
+                {communities.length > 0 &&
+                  ` in ${communities.map((name) => `r/${name}`).join(', ')}`}
+                .
               </div>
             )}
           </section>

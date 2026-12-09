@@ -78,6 +78,8 @@ export interface CommunitySummary {
 
 export interface FeedParams {
   feed: 'home' | 'popular';
+  /** Comma-separated community names to filter by. */
+  community?: string | null;
   sort: string;
   t?: string;
   cursor?: string | null;
@@ -99,17 +101,22 @@ export interface SearchPostsResponse {
 export async function searchPosts(
   q: string,
   page = 1,
-  limit = 10
+  limit = 10,
+  community?: string | null
 ): Promise<SearchPostsResponse> {
   const response = await api.get<SearchPostsResponse>('/posts/search', {
-    params: { q, page, limit },
+    params: { q, page, limit, community: community || undefined },
   });
   return response.data;
 }
 
 export async function fetchFeed(params: FeedParams): Promise<FeedResponse> {
   const response = await api.get<FeedResponse>('/feed', {
-    params: { ...params, cursor: params.cursor ?? undefined },
+    params: {
+      ...params,
+      cursor: params.cursor ?? undefined,
+      community: params.community || undefined,
+    },
   });
   return response.data;
 }

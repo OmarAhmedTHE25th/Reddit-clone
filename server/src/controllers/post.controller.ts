@@ -37,8 +37,15 @@ export async function searchPostsByQuery(
   next: NextFunction
 ): Promise<void> {
   try {
-    const { q, page, limit } = res.locals.validatedQuery as SearchPostsQuery;
-    const result = await searchPosts(q, page, limit, req.user?.id ?? null);
+    const { q, community, page, limit } =
+      res.locals.validatedQuery as SearchPostsQuery;
+    const result = await searchPosts(
+      q,
+      page,
+      limit,
+      req.user?.id ?? null,
+      community
+    );
     res.status(200).json(result);
   } catch (error) {
     next(error);

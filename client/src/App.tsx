@@ -11,6 +11,8 @@ import CreatePostPage from './pages/CreatePostPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import SearchPage from './pages/SearchPage';
+import MessagesPage from './pages/MessagesPage';
+import ChatPage from './pages/ChatPage';
 
 export default function App() {
     return (
@@ -60,6 +62,28 @@ export default function App() {
                     }
                 />
                 <Route path="/search" element={<SearchPage />} />
+                <Route
+                    path="/messages"
+                    element={
+                        <RequireAuth
+                            title="Log in to see your messages"
+                            message="You need to be logged in to read and send direct messages."
+                        >
+                            <MessagesPage />
+                        </RequireAuth>
+                    }
+                />
+                <Route
+                    path="/messages/:username"
+                    element={
+                        <RequireAuth
+                            title="Log in to chat"
+                            message="You need to be logged in to send direct messages."
+                        >
+                            <ChatPage />
+                        </RequireAuth>
+                    }
+                />
                 <Route
                     path="*"
                     element={

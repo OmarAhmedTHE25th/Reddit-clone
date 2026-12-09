@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { ZodSchema, ZodError } from 'zod';
+import { ZodSchema, ZodError, ZodTypeAny } from 'zod';
 
 // Flatten Zod's nested issue array into `{ field, message }` pairs so the React forms
 // can highlight the exact offending input without parsing Zod internals on the client.
@@ -35,7 +35,9 @@ export function validateBody<T>(schema: ZodSchema<T>) {
 * @brief Express middleware factory that validates and coerces `req.query` against a Zod schema
 * @param schema Zod schema describing the expected URL query parameters
 */
-export function validateQuery<T>(schema: ZodSchema<T>) {
+// Typed on the schema itself (not ZodSchema<T>) so schemas whose input and output
+// differ, e.g. a comma list transformed into an array, are accepted.
+export function validateQuery<S extends ZodTypeAny>(schema: S) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.query);
     if (!result.success) {

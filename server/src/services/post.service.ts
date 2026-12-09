@@ -63,11 +63,30 @@ export interface ListPostsOptions {
   communityId?: string;
   authorId?: string;
   homeFor?: string | null;
+  /** Lowercased community names to restrict results to (feed community filter). */
+  communityNames?: string[];
 }
 
 export interface PageResult {
   items: PostDto[];
   nextCursor: string | null;
+}
+
+/**
+ * Resolve community names (case-insensitive) to ids. Unknown names are dropped;
+ * the caller decides what an empty result means.
+ */
+async function resolveCommunityIds(names: string[]): Promise<string[]> {
+  if (names.length === 0) return [];
+  const communities = await prisma.community.findMany({
+    where: {
+      OR: names.map((name) => ({
+        name: { equals: name, mode: 'insensitive' as const },
+      })),
+    },
+    select: { id: true },
+  });
+  return communities.map((community) => community.id);
 }
 
 function windowStart(t: TopWindow): Date | null {
@@ -155,8 +174,24 @@ export async function listPosts(options: ListPostsOptions): Promise<PageResult> 
   if (options.cursor && !cursor) {
     throw new HttpError(400, 'Invalid cursor');
   }
-  if (cursor && (cursor.sort !== options.sort || cursor.t !== options.t)) {
+  const filterKey = options.communityNames?.length
+    ? options.communityNames.join(',')
+    : undefined;
+  if (
+    cursor &&
+    (cursor.sort !== options.sort ||
+      cursor.t !== options.t ||
+      cursor.c !== filterKey)
+  ) {
     throw new HttpError(400, 'Cursor does not match this feed');
+  }
+
+  let communityFilter = Prisma.empty;
+  if (options.communityNames?.length) {
+    const ids = await resolveCommunityIds(options.communityNames);
+    // Filtering by communities that don't exist matches nothing.
+    if (ids.length === 0) return { items: [], nextCursor: null };
+    communityFilter = Prisma.sql`AND p."communityId" IN (${Prisma.join(ids)})`;
   }
 
   const key = sortKeyExpression(options.sort, options.viewerId);
@@ -196,6 +231,7 @@ export async function listPosts(options: ListPostsOptions): Promise<PageResult> 
       ${anchorFrom}
       WHERE p.status = 'ACTIVE'::"PostStatus"
         ${scope}
+        ${communityFilter}
         ${window}
         ${after}
       ORDER BY ${key} DESC, p.id DESC
@@ -229,6 +265,7 @@ export async function listPosts(options: ListPostsOptions): Promise<PageResult> 
           t: options.t,
           id: last.id,
           ...(t0 ? { t0: t0.toISOString() } : {}),
+          ...(filterKey ? { c: filterKey } : {}),
         })
       : null;
 
@@ -251,10 +288,16 @@ export async function searchPosts(
   q: string,
   page: number,
   limit: number,
-  viewerId: string | null
+  viewerId: string | null,
+  communityNames?: string[]
 ): Promise<SearchPostsResult> {
+  const communityIds = communityNames?.length
+    ? await resolveCommunityIds(communityNames)
+    : null;
+
   const where: Prisma.PostWhereInput = {
     status: 'ACTIVE',
+    ...(communityIds ? { communityId: { in: communityIds } } : {}),
     OR: [
       { title: { contains: q, mode: 'insensitive' } },
       { body: { contains: q, mode: 'insensitive' } },
