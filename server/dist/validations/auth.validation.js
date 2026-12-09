@@ -107,3 +107,8 @@ export const resetPasswordSchema = z.object({
         .regex(/[A-Za-z]/, 'Password must contain at least one letter')
         .regex(/[0-9]/, 'Password must contain at least one number'),
 });
+// Schema for `GET /api/users/:username/comments?cursor=...&limit=25`
+export const userCommentsQuerySchema = z.object({
+    cursor: z.string().trim().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(25),
+});

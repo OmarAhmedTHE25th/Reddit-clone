@@ -29,6 +29,8 @@ export function validateBody(schema) {
 * @brief Express middleware factory that validates and coerces `req.query` against a Zod schema
 * @param schema Zod schema describing the expected URL query parameters
 */
+// Typed on the schema itself (not ZodSchema<T>) so schemas whose input and output
+// differ, e.g. a comma list transformed into an array, are accepted.
 export function validateQuery(schema) {
     return (req, res, next) => {
         const result = schema.safeParse(req.query);
