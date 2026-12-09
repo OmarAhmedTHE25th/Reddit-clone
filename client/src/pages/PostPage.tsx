@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useVote } from '../hooks/useVote';
+import { useSave } from '../hooks/useSave';
 import {
   deletePost,
   fetchPost,
@@ -21,6 +22,7 @@ import {
 import { formatScore, safeHostname, splitTldr, timeAgo } from '../utils/format';
 import AppShell from '../components/layout/AppShell';
 import VotePill from '../components/feed/VotePill';
+import SaveButton from '../components/feed/SaveButton';
 import CommunityIcon from '../components/common/CommunityIcon';
 import UserAvatar from '../components/common/UserAvatar';
 import { PostSummarizer } from '../components/PostSummarizer';
@@ -79,6 +81,7 @@ function PostDetail({
 }) {
   const { user } = useAuth();
   const { score, myVote, vote, error: voteError } = useVote(post);
+  const { saved, toggle: toggleSave, error: saveError } = useSave(post);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [editing, setEditing] = useState(searchParams.get('edit') === '1');
@@ -202,7 +205,7 @@ function PostDetail({
                 onClick={save}
                 disabled={!title.trim()}
               >
-                Save
+                Save changes
               </button>
             </div>
           </div>
@@ -234,6 +237,9 @@ function PostDetail({
           <button type="button" className="action-pill" onClick={handleShare}>
             <Share size={18} /> {copied ? 'Copied' : 'Share'}
           </button>
+          {post.status === 'ACTIVE' && (
+            <SaveButton saved={saved} onToggle={toggleSave} />
+          )}
           {canEdit && (
             <button
               type="button"
@@ -262,8 +268,10 @@ function PostDetail({
             </button>
           )}
         </div>
-        {(voteError || actionError) && (
-          <p className="post-action-error">{voteError ?? actionError}</p>
+        {(voteError || saveError || actionError) && (
+          <p className="post-action-error">
+            {voteError ?? saveError ?? actionError}
+          </p>
         )}
         {post.status === 'ACTIVE' && post.body && (
           <div className="post-summarizer">

@@ -451,6 +451,7 @@ textarea {
 
 .action-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-pill); border: none; background: var(--bg-pill); color: var(--text-muted); font-size: 0.78rem; font-weight: 700; cursor: pointer; }
 .action-pill:hover { background: var(--bg-pill-hover); color: var(--text); }
+.bookmark-pill.is-saved { color: var(--reddit-blue, #0079d3); }
 
 .sidebar-card { border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px; background: var(--bg); margin-bottom: 16px; }
 .sidebar-title { margin: 0 0 12px; font-size: 0.9rem; font-weight: 600; }

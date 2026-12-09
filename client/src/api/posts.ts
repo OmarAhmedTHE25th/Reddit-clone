@@ -27,6 +27,8 @@ export interface PostDto {
   score: number;
   commentCount: number;
   myVote: number;
+  /** True when the signed-in viewer has bookmarked this post. */
+  saved: boolean;
   status: string;
   author: PostAuthor;
   community: PostCommunity;
@@ -144,6 +146,26 @@ export async function votePost(
   value: -1 | 0 | 1
 ): Promise<VoteResult> {
   const response = await api.put<VoteResult>(`/posts/${id}/vote`, { value });
+  return response.data;
+}
+
+export async function savePost(id: string): Promise<{ saved: boolean }> {
+  const response = await api.put<{ saved: boolean }>(`/posts/${id}/save`);
+  return response.data;
+}
+
+export async function unsavePost(id: string): Promise<{ saved: boolean }> {
+  const response = await api.delete<{ saved: boolean }>(`/posts/${id}/save`);
+  return response.data;
+}
+
+/** The signed-in user's bookmarks, most recently saved first. */
+export async function fetchSavedPosts(
+  params: { cursor?: string | null; limit?: number } = {}
+): Promise<FeedResponse> {
+  const response = await api.get<FeedResponse>('/posts/saved', {
+    params: { ...params, cursor: params.cursor ?? undefined },
+  });
   return response.data;
 }
 

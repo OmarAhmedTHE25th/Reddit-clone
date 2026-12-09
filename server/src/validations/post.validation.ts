@@ -114,6 +114,11 @@ export const searchPostsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 
+export const savedPostsQuerySchema = z.object({
+  cursor: z.string().max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 export type FeedQuery = z.infer<typeof feedQuerySchema>;
@@ -122,3 +127,4 @@ export type UserPostsQuery = z.infer<typeof userPostsQuerySchema>;
 export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
 export type ListCommunitiesQuery = z.infer<typeof listCommunitiesQuerySchema>;
 export type SearchPostsQuery = z.infer<typeof searchPostsQuerySchema>;
+export type SavedPostsQuery = z.infer<typeof savedPostsQuerySchema>;
