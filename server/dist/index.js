@@ -9,6 +9,7 @@ import aiRouter from './routes/ai.js';
 import feedRouter from './routes/feed.js';
 import communitiesRouter from './routes/communities.js';
 import postsRouter from './routes/posts.js';
+import messagesRouter from './routes/messages.js';
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
 const CLIENT_URL = process.env.CLIENT_URL ||
@@ -31,6 +32,7 @@ app.use('/api/ai', aiRouter);
 app.use('/api/feed', feedRouter);
 app.use('/api/communities', communitiesRouter);
 app.use('/api/posts', postsRouter);
+app.use('/api/messages', messagesRouter);
 // 404 Handler
 app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });

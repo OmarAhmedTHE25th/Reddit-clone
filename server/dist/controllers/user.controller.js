@@ -110,7 +110,7 @@ export async function getUserProfile(req, res, next) {
 /*!
 * @brief `GET /api/users/:username/posts` — Cursor-paginated posts authored by one user
 *
-* Delegates feed ranking, keyset pagination, and viewer vote hydration to `listPosts`.
+* Delegates feed sorting and keyset pagination to `listPosts` scoped by `authorId`.
 */
 export async function getUserPosts(req, res, next) {
     try {
@@ -129,7 +129,7 @@ export async function getUserPosts(req, res, next) {
             t: query.t,
             cursor: query.cursor,
             limit: query.limit,
-            viewerId: req.user?.id ?? null, // Optional: hydrates `myVote` and `viewerJoined` if signed in
+            viewerId: req.user?.id ?? null,
             authorId: user.id,
         });
         res.status(200).json(result);
