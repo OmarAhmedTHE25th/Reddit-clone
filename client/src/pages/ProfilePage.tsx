@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Calendar, Edit3, MessageSquare, FileText, Users } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Calendar, Edit3, MessageCircle, MessageSquare, FileText, Users } from 'lucide-react';
 import { AxiosError } from 'axios';
 import api, { PublicProfileUser } from '../api/axios';
 import { fetchUserPosts, type PostDto } from '../api/posts';
 import UserAvatar from '../components/common/UserAvatar';
 import CommunityIcon from '../components/common/CommunityIcon';
 import PostCard from '../components/feed/PostCard';
+import { useAuth } from '../context/AuthContext';
 
 type ProfileTab = 'overview' | 'posts' | 'comments';
 
@@ -20,6 +21,8 @@ type ProfileTab = 'overview' | 'posts' | 'comments';
 */
 export default function ProfilePage() {
   const { username } = useParams<{ username: string }>();
+  const navigate = useNavigate();
+  const { isAuthenticated, openAuthModal } = useAuth();
   const [profile, setProfile] = useState<PublicProfileUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -316,6 +319,22 @@ export default function ProfilePage() {
               </div>
 
               {/* Show edit button only if the logged-in user owns this profile */}
+              {!profile.isOwnProfile && (
+                <button
+                  type="button"
+                  className="btn btn-outline-blue"
+                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                  onClick={() =>
+                    isAuthenticated
+                      ? navigate(`/messages/${profile.username}`)
+                      : openAuthModal('login')
+                  }
+                >
+                  <MessageCircle size={14} />
+                  Chat
+                </button>
+              )}
+
               {profile.isOwnProfile && (
                 <Link
                   to="/settings"
