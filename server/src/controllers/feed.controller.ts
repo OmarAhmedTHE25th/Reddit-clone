@@ -21,9 +21,12 @@ export async function getFeed(
       limit: query.limit,
       viewerId,
       homeFor: feed === 'home' ? viewerId : null,
+      communityNames: query.community,
     });
 
-    res.status(200).json({ ...result, feed });
+    res
+      .status(200)
+      .json({ ...result, feed, community: query.community ?? null });
   } catch (error) {
     next(error);
   }
