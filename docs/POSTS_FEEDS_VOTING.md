@@ -414,6 +414,17 @@ Run it after seeding, after load tests, or whenever counters are suspected.
 
 The controller enforces the fallback: a logged-out request with `feed=home` is served as `popular`, and the response includes the effective `feed`.
 
+### Community filter
+
+`GET /api/feed` and `GET /api/posts/search` accept an optional `community` parameter: one or more community names, comma separated, case-insensitive, with an optional `r/` prefix (`?community=javascript,reactjs`). At most 10 names are allowed; an invalid name returns `400`.
+
+- The filter narrows the chosen feed. On `home` it intersects with the viewer's joined communities, so filtering by a community you have not joined returns nothing; on `popular` it returns any active post in those communities.
+- Names that match no community are ignored. If none match, the result is empty.
+- The feed response echoes the normalized filter as `community` (sorted lowercase array, or `null`).
+- The cursor records the filter it was issued for, so all sorts and infinite scroll keep working under a filter.
+
+In the UI, the community picker sits next to the sort controls on Home and Popular, and next to the title on the search page. It is a searchable multi-select (joined communities first, then popular ones), and the selection lives in the URL as `?community=` so filtered views can be shared and bookmarked.
+
 ### Sort modes
 
 | Sort | Key | Behavior |
@@ -492,7 +503,7 @@ Why `LIMIT limit + 1`? Fetching one extra row tells the server whether another p
 Cursor validation:
 
 - A cursor that fails to decode → `400 Invalid cursor`.
-- A cursor whose `sort` or `t` differs from the current query → `400 Cursor does not match this feed`.
+- A cursor whose `sort`, `t`, or community filter differs from the current query → `400 Cursor does not match this feed`.
 - Cursors survive soft deletes because the anchor row still exists. Hard-deleting a post (for example by deleting its community) can invalidate a cursor that points at it; the page then comes back empty rather than returning wrong data.
 
 ### Scoping
