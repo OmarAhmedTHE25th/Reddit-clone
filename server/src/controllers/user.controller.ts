@@ -4,6 +4,7 @@ import { listPosts } from '../services/post.service.js';
 import type {
   UpdateProfileInput,
   SearchUsersQuery,
+  UserCommentsQuery,
 } from '../validations/auth.validation.js';
 import type { UserPostsQuery } from '../validations/post.validation.js';
 
@@ -164,6 +165,85 @@ export async function getUserPosts(
     });
 
     res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/*!
+* @brief `GET /api/users/:username/comments` — Cursor-paginated comments authored by one user
+*
+* Returns active comments newest-first alongside parent post & community metadata
+* so `ProfilePage` can link each comment straight back to its discussion thread.
+*/
+export async function getUserComments(
+  req: Request<{ username: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { username } = req.params;
+    const { cursor, limit } = res.locals.validatedQuery as UserCommentsQuery;
+    const viewerId = req.user?.id ?? null;
+
+    const user = await prisma.user.findFirst({
+      where: { username: { equals: username, mode: 'insensitive' } },
+      select: { id: true },
+    });
+
+    if (!user) {
+      res.status(404).json({ error: `User u/${username} not found` });
+      return;
+    }
+
+    const rows = await prisma.comment.findMany({
+      where: { authorId: user.id, status: 'ACTIVE' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        postId: true,
+        parentId: true,
+        body: true,
+        score: true,
+        createdAt: true,
+        editedAt: true,
+        post: {
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            community: {
+              select: { id: true, name: true, iconUrl: true },
+            },
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? page[page.length - 1].id : null;
+
+    const votes =
+      viewerId && page.length > 0
+        ? await prisma.commentVote.findMany({
+            where: {
+              userId: viewerId,
+              commentId: { in: page.map((c) => c.id) },
+            },
+            select: { commentId: true, value: true },
+          })
+        : [];
+    const voteMap = new Map(votes.map((v) => [v.commentId, v.value]));
+
+    const items = page.map((comment) => ({
+      ...comment,
+      myVote: voteMap.get(comment.id) ?? 0,
+    }));
+
+    res.status(200).json({ items, nextCursor });
   } catch (error) {
     next(error);
   }

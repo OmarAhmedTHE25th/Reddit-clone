@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bookmark, Calendar, Edit3, MessageCircle, MessageSquare, FileText, Users } from 'lucide-react';
+import { Bookmark, Calendar, Edit3, MessageCircle, MessageSquare, FileText, Trash2, Users } from 'lucide-react';
 import { AxiosError } from 'axios';
 import api, { PublicProfileUser } from '../api/axios';
 import { fetchSavedPosts, fetchUserPosts, type PostDto } from '../api/posts';
+import {
+  deleteComment,
+  fetchUserComments,
+  type UserCommentDto,
+} from '../api/comments';
 import UserAvatar from '../components/common/UserAvatar';
 import CommunityIcon from '../components/common/CommunityIcon';
 import PostCard from '../components/feed/PostCard';
 import { useAuth } from '../context/AuthContext';
+import { timeAgo } from '../utils/format';
 
 type ProfileTab = 'overview' | 'posts' | 'comments' | 'saved';
 
@@ -34,6 +40,13 @@ export default function ProfilePage() {
   const [postsLoading, setPostsLoading] = useState(true);
   const [postsError, setPostsError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // Cursor-paginated comments authored by this user
+  const [comments, setComments] = useState<UserCommentDto[]>([]);
+  const [commentsCursor, setCommentsCursor] = useState<string | null>(null);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
 
   // The viewer's own bookmarks. Only shown on their own profile, loaded on first open of the tab.
   const [savedPosts, setSavedPosts] = useState<PostDto[]>([]);
@@ -204,6 +217,79 @@ export default function ProfilePage() {
     );
   }
 
+  // Load the first page of this user's comments sorted newest-first
+  useEffect(() => {
+    if (!username) return;
+
+    let isMounted = true;
+    setComments([]);
+    setCommentsCursor(null);
+    setCommentsError(null);
+    setCommentsLoading(true);
+
+    fetchUserComments(username, { limit: 25 })
+      .then((page) => {
+        if (!isMounted) return;
+        setComments(page.items);
+        setCommentsCursor(page.nextCursor);
+      })
+      .catch(() => {
+        if (isMounted) setCommentsError('Could not load comments.');
+      })
+      .finally(() => {
+        if (isMounted) setCommentsLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [username]);
+
+  async function loadMoreComments() {
+    if (!username || !commentsCursor || loadingMoreComments) return;
+
+    setLoadingMoreComments(true);
+    try {
+      const page = await fetchUserComments(username, {
+        cursor: commentsCursor,
+        limit: 25,
+      });
+      setComments((previous) => {
+        const seen = new Set(previous.map((comment) => comment.id));
+        return [
+          ...previous,
+          ...page.items.filter((comment) => !seen.has(comment.id)),
+        ];
+      });
+      setCommentsCursor(page.nextCursor);
+    } catch {
+      setCommentsError('Could not load more comments.');
+    } finally {
+      setLoadingMoreComments(false);
+    }
+  }
+
+  async function handleCommentDeleted(id: string) {
+    if (!window.confirm('Delete this comment?')) return;
+    try {
+      await deleteComment(id);
+      setComments((previous) => previous.filter((c) => c.id !== id));
+      setProfile((previous) =>
+        previous
+          ? {
+              ...previous,
+              counts: {
+                ...previous.counts,
+                comments: Math.max(0, previous.counts.comments - 1),
+              },
+            }
+          : previous
+      );
+    } catch {
+      setCommentsError('Could not delete the comment.');
+    }
+  }
+
   if (loading) {
     return (
       <div className="page-container">
@@ -318,15 +404,146 @@ export default function ProfilePage() {
                 </div>
               )
             ) : activeTab === 'comments' ? (
-              <div className="card-body" style={{ textAlign: 'center', padding: '48px 24px' }}>
-                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>
-                  Comments are not available yet
-                </p>
-                <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                  u/{profile.username}&apos;s comments will appear here once the comments
-                  module is integrated.
-                </p>
-              </div>
+              commentsLoading && comments.length === 0 ? (
+                <div className="card-body">Loading comments...</div>
+              ) : commentsError && comments.length === 0 ? (
+                <div className="card-body">{commentsError}</div>
+              ) : comments.length === 0 ? (
+                <div className="card-body" style={{ textAlign: 'center', padding: '48px 24px' }}>
+                  <p style={{ margin: '0 0 6px', fontWeight: 600 }}>
+                    u/{profile.username} hasn&apos;t commented yet
+                  </p>
+                  <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                    Comments will appear here once they reply to a post.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  {comments.map((comment, idx) => {
+                    const postUrl = `/r/${comment.post.community.name}/comments/${comment.post.id}/${comment.post.slug}`;
+                    return (
+                      <article
+                        key={comment.id}
+                        style={{
+                          padding: '14px 18px',
+                          borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '6px',
+                            fontSize: '0.8rem',
+                            color: 'var(--text-secondary)',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          <Link
+                            to={`/r/${comment.post.community.name}`}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontWeight: 700,
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            <CommunityIcon
+                              name={comment.post.community.name}
+                              iconUrl={comment.post.community.iconUrl}
+                              size={18}
+                            />
+                            r/{comment.post.community.name}
+                          </Link>
+                          <span>·</span>
+                          <Link to={postUrl} style={{ color: 'var(--reddit-blue)', fontWeight: 500 }}>
+                            {comment.post.title}
+                          </Link>
+                          <span>·</span>
+                          <span>{timeAgo(comment.createdAt)}</span>
+                          {comment.editedAt && <span>(edited)</span>}
+                        </div>
+
+                        <p
+                          style={{
+                            margin: '0 0 8px',
+                            fontSize: '0.92rem',
+                            lineHeight: 1.5,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {comment.body}
+                        </p>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '14px',
+                            fontSize: '0.78rem',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          <span>
+                            <strong>{comment.score}</strong>{' '}
+                            {comment.score === 1 ? 'point' : 'points'}
+                          </span>
+                          <Link to={postUrl} style={{ color: 'var(--reddit-blue)', fontWeight: 600 }}>
+                            View discussion
+                          </Link>
+                          {profile.isOwnProfile && (
+                            <button
+                              type="button"
+                              onClick={() => handleCommentDeleted(comment.id)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                background: 'none',
+                                border: 'none',
+                                color: 'var(--danger)',
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                padding: 0,
+                              }}
+                            >
+                              <Trash2 size={13} />
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                  {commentsCursor && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ margin: '12px 16px' }}
+                      onClick={loadMoreComments}
+                      disabled={loadingMoreComments}
+                    >
+                      {loadingMoreComments ? 'Loading...' : 'Load more'}
+                    </button>
+                  )}
+
+                  {commentsError && comments.length > 0 && (
+                    <p
+                      style={{
+                        margin: '0 16px 12px',
+                        fontSize: '0.8rem',
+                        color: 'var(--upvote)',
+                      }}
+                    >
+                      {commentsError}
+                    </p>
+                  )}
+                </div>
+              )
             ) : postsLoading ? (
               <div className="card-body">Loading posts...</div>
             ) : postsError && posts.length === 0 ? (
@@ -363,6 +580,60 @@ export default function ProfilePage() {
                   >
                     View all posts
                   </button>
+                )}
+
+                {activeTab === 'overview' && comments.length > 0 && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', marginTop: '8px' }}>
+                    <div
+                      style={{
+                        padding: '12px 18px 4px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Recent Comments
+                    </div>
+                    {comments.slice(0, 3).map((comment, idx) => {
+                      const postUrl = `/r/${comment.post.community.name}/comments/${comment.post.id}/${comment.post.slug}`;
+                      return (
+                        <article
+                          key={comment.id}
+                          style={{
+                            padding: '12px 18px',
+                            borderTop: idx === 0 ? 'none' : '1px solid var(--border-color)',
+                          }}
+                        >
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                            <Link to={`/r/${comment.post.community.name}`} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                              r/{comment.post.community.name}
+                            </Link>
+                            {' · '}
+                            <Link to={postUrl} style={{ color: 'var(--reddit-blue)' }}>
+                              {comment.post.title}
+                            </Link>
+                            {' · '}
+                            <span>{timeAgo(comment.createdAt)}</span>
+                          </div>
+                          <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>
+                            {comment.body}
+                          </p>
+                        </article>
+                      );
+                    })}
+                    {comments.length > 3 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ margin: '4px 16px 14px' }}
+                        onClick={() => setActiveTab('comments')}
+                      >
+                        View all comments
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {activeTab === 'posts' && postsCursor && (

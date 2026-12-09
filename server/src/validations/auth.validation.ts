@@ -123,11 +123,18 @@ export const resetPasswordSchema = z.object({
     .regex(/[0-9]/, 'Password must contain at least one number'),
 });
 
+// Schema for `GET /api/users/:username/comments?cursor=...&limit=25`
+export const userCommentsQuerySchema = z.object({
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(25),
+});
+
 // Inferred TypeScript input types consumed by `auth.controller.ts` and `user.controller.ts`
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type SearchUsersQuery = z.infer<typeof searchUsersQuerySchema>;
+export type UserCommentsQuery = z.infer<typeof userCommentsQuerySchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

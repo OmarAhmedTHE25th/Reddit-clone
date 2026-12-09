@@ -385,6 +385,21 @@
         }
       }
     },
+    "/api/users/{username}/comments": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Cursor-paginated active comments authored by a user",
+        "parameters": [
+          { "name": "username", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 25, "maximum": 50 } }
+        ],
+        "responses": {
+          "200": { "description": "Page of user comments with parent post & community info" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
     "/api/communities": {
       "get": {
         "tags": ["Communities"],

@@ -3,6 +3,7 @@ import {
   searchUsers,
   getUserProfile,
   getUserPosts,
+  getUserComments,
   updateMyProfile,
 } from '../controllers/user.controller.js';
 import { requireAuth, optionalAuth } from '../middlewares/auth.middleware.js';
@@ -13,6 +14,7 @@ import {
 import {
   updateProfileSchema,
   searchUsersQuerySchema,
+  userCommentsQuerySchema,
 } from '../validations/auth.validation.js';
 import { userPostsQuerySchema } from '../validations/post.validation.js';
 
@@ -29,6 +31,12 @@ router.get(
   validateQuery(userPostsQuerySchema),
   getUserPosts
 ); // Cursor-paginated posts authored by `:username`
+router.get(
+  '/:username/comments',
+  optionalAuth,
+  validateQuery(userCommentsQuerySchema),
+  getUserComments
+); // Cursor-paginated comments authored by `:username`
 router.get('/:username', optionalAuth, getUserProfile); // Public profile; `optionalAuth` sets `isOwnProfile`
 
 export default router;

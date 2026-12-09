@@ -60,6 +60,48 @@ export async function removeComment(id: string): Promise<void> {
   await api.post(`/comments/${id}/remove`);
 }
 
+export interface UserCommentDto {
+  id: string;
+  postId: string;
+  parentId: string | null;
+  body: string;
+  score: number;
+  myVote: number;
+  createdAt: string;
+  editedAt: string | null;
+  post: {
+    id: string;
+    title: string;
+    slug: string;
+    community: {
+      id: string;
+      name: string;
+      iconUrl: string | null;
+    };
+  };
+}
+
+export interface UserCommentsPage {
+  items: UserCommentDto[];
+  nextCursor: string | null;
+}
+
+export async function fetchUserComments(
+  username: string,
+  params?: { cursor?: string | null; limit?: number }
+): Promise<UserCommentsPage> {
+  const response = await api.get<UserCommentsPage>(
+    `/users/${encodeURIComponent(username)}/comments`,
+    {
+      params: {
+        cursor: params?.cursor || undefined,
+        limit: params?.limit ?? 25,
+      },
+    }
+  );
+  return response.data;
+}
+
 export async function voteComment(
   id: string,
   value: -1 | 0 | 1
