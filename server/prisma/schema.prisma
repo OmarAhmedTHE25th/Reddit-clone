@@ -37,12 +37,16 @@ model User {
   updatedAt     DateTime       @updatedAt
   refreshTokens RefreshToken[]
 
-  createdCommunities Community[]      @relation("CommunityCreator")
+  createdCommunities Community[]       @relation("CommunityCreator")
   memberships        CommunityMember[]
   posts              Post[]
   postVotes          PostVote[]
   comments           Comment[]
   commentVotes       CommentVote[]
+  savedPosts         SavedPost[]
+
+  conversationParticipants ConversationParticipant[]
+  sentMessages             DirectMessage[]
 }
 
 model RefreshToken {
@@ -99,10 +103,11 @@ model Post {
   commentCount Int        @default(0)
   status       PostStatus @default(ACTIVE)
 
-  community Community  @relation(fields: [communityId], references: [id], onDelete: Cascade)
-  author    User       @relation(fields: [authorId], references: [id])
+  community Community   @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  author    User        @relation(fields: [authorId], references: [id])
   votes     PostVote[]
   comments  Comment[]
+  savedBy   SavedPost[]
 
   @@index([status, hotRank(sort: Desc), id(sort: Desc)])
   @@index([status, createdAt(sort: Desc), id(sort: Desc)])
@@ -150,10 +155,61 @@ model Comment {
 model CommentVote {
   userId    String
   commentId String
-  value     Int    @default(0)
-  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  value     Int     @default(0)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   comment   Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
 
   @@id([userId, commentId])
   @@index([commentId])
+}
+
+// A bookmark: one row per (user, post). Private to the user who saved it.
+model SavedPost {
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([userId, createdAt(sort: Desc), postId(sort: Desc)])
+  @@index([postId])
+}
+
+// One-to-one direct message thread between two users.
+// `pairKey` is the two user ids sorted and joined with ":" so each pair has exactly one conversation.
+model Conversation {
+  id            String   @id @default(uuid())
+  pairKey       String   @unique
+  createdAt     DateTime @default(now())
+  lastMessageAt DateTime @default(now())
+
+  participants ConversationParticipant[]
+  messages     DirectMessage[]
+}
+
+// Per-user membership in a conversation; `lastReadAt` drives unread counts.
+model ConversationParticipant {
+  conversationId String
+  userId         String
+  lastReadAt     DateTime     @default(now())
+  joinedAt       DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model DirectMessage {
+  id             String       @id @default(uuid())
+  conversationId String
+  senderId       String
+  body           String
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([senderId])
 }

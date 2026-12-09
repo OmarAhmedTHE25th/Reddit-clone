@@ -11,6 +11,7 @@ import feedRouter from './routes/feed.js';
 import communitiesRouter from './routes/communities.js';
 import postsRouter from './routes/posts.js';
 import commentsRouter from './routes/comments.js';
+import messagesRouter from './routes/messages.js';
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
 const CLIENT_URL =
@@ -40,6 +41,7 @@ app.use('/api/feed', feedRouter);
 app.use('/api/communities', communitiesRouter);
 app.use('/api/posts', postsRouter);
 app.use('/api/comments', commentsRouter);
+app.use('/api/messages', messagesRouter);
 // 404 Handler
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'Endpoint not found' });

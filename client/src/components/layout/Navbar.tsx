@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, Settings, LogOut, User as UserIcon } from 'lucide-react';
+import { Search, Settings, LogOut, MessageCircle, User as UserIcon } from 'lucide-react';
 import api, { AuthUser } from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
 import UserAvatar from '../common/UserAvatar';
+import { useUnreadMessages } from '../../hooks/useUnreadMessages';
 
 export default function Navbar() {
   const { user, isAuthenticated, isLoading, openAuthModal, logout } = useAuth();
   const navigate = useNavigate();
+  const unreadMessages = useUnreadMessages(isAuthenticated);
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<AuthUser[]>([]);
@@ -172,6 +174,21 @@ export default function Navbar() {
             </Link>
             <Link to="/submit" className="btn btn-primary navbar-create">
               Create
+            </Link>
+            <Link
+              to="/messages"
+              className="btn btn-ghost navbar-messages"
+              title="Messages"
+              aria-label={
+                unreadMessages > 0 ? `Messages (${unreadMessages} unread)` : 'Messages'
+              }
+            >
+              <MessageCircle size={18} />
+              {unreadMessages > 0 && (
+                <span className="unread-badge">
+                  {unreadMessages > 99 ? '99+' : unreadMessages}
+                </span>
+              )}
             </Link>
             <Link
               to="/settings"

@@ -10,6 +10,6 @@ const router = Router();
 // parameter route, otherwise Express would treat `"search"` as a username lookup.
 router.get('/search', validateQuery(searchUsersQuerySchema), searchUsers);
 router.patch('/me', requireAuth, validateBody(updateProfileSchema), updateMyProfile);
-router.get('/:username/posts', optionalAuth, validateQuery(userPostsQuerySchema), getUserPosts);
+router.get('/:username/posts', optionalAuth, validateQuery(userPostsQuerySchema), getUserPosts); // Cursor-paginated posts authored by `:username`
 router.get('/:username', optionalAuth, getUserProfile); // Public profile; `optionalAuth` sets `isOwnProfile`
 export default router;

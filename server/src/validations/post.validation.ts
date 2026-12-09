@@ -63,8 +63,50 @@ export const voteSchema = z.object({
     }),
 });
 
+const COMMUNITY_NAME = /^[a-zA-Z0-9_]{1,21}$/;
+export const MAX_COMMUNITY_FILTERS = 10;
+
+/**
+ * Optional `community` query param: one or more community names, comma separated
+ * (e.g. `?community=javascript,reactjs`). Accepts an optional `r/` prefix.
+ * Parses to a de-duplicated, lowercased array of names, or undefined when absent.
+ */
+export const communityFilterParam = z
+  .string()
+  .max(400)
+  .optional()
+  .transform((raw, ctx) => {
+    if (raw === undefined) return undefined;
+    const names = [
+      ...new Set(
+        raw
+          .split(',')
+          .map((name) => name.trim().replace(/^r\//i, '').toLowerCase())
+          .filter(Boolean)
+      ),
+    ];
+    if (names.length === 0) return undefined;
+    if (names.length > MAX_COMMUNITY_FILTERS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `You can filter by at most ${MAX_COMMUNITY_FILTERS} communities`,
+      });
+      return z.NEVER;
+    }
+    const invalid = names.find((name) => !COMMUNITY_NAME.test(name));
+    if (invalid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `"${invalid}" is not a valid community name`,
+      });
+      return z.NEVER;
+    }
+    return names.sort();
+  });
+
 export const feedQuerySchema = z.object({
   feed: z.enum(['home', 'popular']).default('home'),
+  community: communityFilterParam,
   sort: z.enum(POST_SORTS).default('best'),
   t: z.enum(TOP_WINDOWS).default('day'),
   cursor: z.string().max(512).optional(),
@@ -110,8 +152,14 @@ export const listCommunitiesQuerySchema = z.object({
 
 export const searchPostsQuerySchema = z.object({
   q: z.string().trim().min(1, 'Search query is required').max(100),
+  community: communityFilterParam,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+export const savedPostsQuerySchema = z.object({
+  cursor: z.string().max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
 export type CreatePostInput = z.infer<typeof createPostSchema>;
@@ -122,3 +170,4 @@ export type UserPostsQuery = z.infer<typeof userPostsQuerySchema>;
 export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
 export type ListCommunitiesQuery = z.infer<typeof listCommunitiesQuerySchema>;
 export type SearchPostsQuery = z.infer<typeof searchPostsQuerySchema>;
+export type SavedPostsQuery = z.infer<typeof savedPostsQuerySchema>;
