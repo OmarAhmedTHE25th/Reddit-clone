@@ -4,6 +4,8 @@ export interface CursorPayload {
   t: string;
   id: string;
   t0?: string;
+  /** Community filter the cursor was issued for (sorted names joined by ','). */
+  c?: string;
 }
 
 export function encodeCursor(payload: CursorPayload): string {
@@ -21,7 +23,8 @@ export function decodeCursor(raw: string): CursorPayload | null {
       typeof parsed.sort !== 'string' ||
       typeof parsed.t !== 'string' ||
       typeof parsed.id !== 'string' ||
-      (parsed.t0 !== undefined && typeof parsed.t0 !== 'string')
+      (parsed.t0 !== undefined && typeof parsed.t0 !== 'string') ||
+      (parsed.c !== undefined && typeof parsed.c !== 'string')
     ) {
       return null;
     }

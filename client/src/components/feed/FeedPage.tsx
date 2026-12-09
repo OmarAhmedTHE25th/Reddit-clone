@@ -6,6 +6,10 @@ import AppShell from '../layout/AppShell';
 import SortBar, { type SortState } from './SortBar';
 import InfiniteFeed from './InfiniteFeed';
 import PostCard from './PostCard';
+import CommunityFilter, {
+  formatCommunityParam,
+  parseCommunityParam,
+} from './CommunityFilter';
 
 interface Props {
   feed: 'home' | 'popular';
@@ -33,10 +37,21 @@ export default function FeedPage({
   const sort =
     requested && (showBest || requested !== 'best') ? requested : defaultSort;
   const t = searchParams.get('t') ?? 'day';
+  const communities = parseCommunityParam(searchParams.get('community'));
+  const community = formatCommunityParam(communities);
 
-  const state = useFeed(`${feed}:${sort}:${t}`, (cursor) =>
-    fetchFeed({ feed, sort, t, cursor })
+  // The key includes the filter so changing it resets the list and cursor.
+  const state = useFeed(`${feed}:${sort}:${t}:${community ?? ''}`, (cursor) =>
+    fetchFeed({ feed, sort, t, cursor, community })
   );
+
+  function handleCommunities(next: string[]) {
+    const params = new URLSearchParams(searchParams);
+    const value = formatCommunityParam(next);
+    if (value) params.set('community', value);
+    else params.delete('community');
+    setSearchParams(params, { replace: true });
+  }
 
   function handleSort(next: SortState) {
     const params = new URLSearchParams(searchParams);
@@ -45,7 +60,23 @@ export default function FeedPage({
     setSearchParams(params, { replace: true });
   }
 
-  const empty = (
+  const empty = community ? (
+    <div className="empty-state">
+      <h2>No posts in {communities.length === 1 ? `r/${communities[0]}` : 'these communities'}</h2>
+      <p>
+        {feed === 'home'
+          ? 'Your home feed only shows communities you have joined. Try a different sort or clear the filter.'
+          : 'Try a different sort or time range, or clear the filter.'}
+      </p>
+      <button
+        type="button"
+        className="btn btn-primary"
+        onClick={() => handleCommunities([])}
+      >
+        Clear community filter
+      </button>
+    </div>
+  ) : (
     <div className="empty-state">
       <h2>{emptyTitle}</h2>
       <p>{emptyBody}</p>
@@ -61,7 +92,10 @@ export default function FeedPage({
     <AppShell right={right}>
       <div className="feed-header">
         <h1 className="feed-title">{title}</h1>
-        <SortBar sort={sort} t={t} onChange={handleSort} showBest={showBest} />
+        <div className="feed-controls">
+          <CommunityFilter selected={communities} onChange={handleCommunities} />
+          <SortBar sort={sort} t={t} onChange={handleSort} showBest={showBest} />
+        </div>
       </div>
       <InfiniteFeed
         items={state.items}
