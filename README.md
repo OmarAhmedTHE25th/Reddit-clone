@@ -1,111 +1,73 @@
 # Reddit Clone
 
-A decoupled full-stack Reddit clone built with a **React (Vite) SPA** frontend and an **Express REST API** backend, backed by **Prisma** and **PostgreSQL (Neon)**.
+A decoupled full-stack Reddit clone built with a **React (Vite) SPA** frontend and an **Express REST API** backend, backed by **Prisma v6** and **PostgreSQL (Neon)**.
 
 ---
 
-## 🏛️ Architecture Overview
+## Project Deliverables & Documentation
 
-The repository is structured as a clean monorepo with strict separation of concerns and zero framework magic:
-
-```
-Reddit-clone/
-├── client/                     # Pure client-side React SPA (Vite)
-│   ├── src/
-│   │   ├── pages/
-│   │   │   └── HomePage.tsx   # React component with explicit useEffect + fetch
-│   │   ├── App.tsx            # Client routing via react-router-dom
-│   │   └── main.tsx           # React DOM root
-│   ├── index.html
-│   ├── vite.config.ts         # Proxy /api requests to Express (:5000)
-│   └── package.json
-│
-├── server/                     # Standalone Node.js + Express REST API
-│   ├── prisma/                # Isolated database schema and migrations
-│   │   ├── migrations/
-│   │   └── schema.prisma
-│   ├── src/
-│   │   ├── db/
-│   │   │   └── prisma.ts      # Singleton Prisma Client
-│   │   ├── routes/
-│   │   │   └── health.ts      # Express /api/health endpoint
-│   │   └── index.ts           # Express server setup with CORS & JSON body parsing
-│   ├── .env                   # Database credentials & JWT secrets
-│   └── package.json
-│
-├── package.json               # Root orchestrator with concurrent dev runner
-└── .gitignore
-```
+* **OpenAPI 3.0 / Swagger / Postman Spec (Full API):** [`server/docs/openapi.json`](./server/docs/openapi.json)
+* **Database Schema Diagram (ERD):** [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md)
+* **Team Contributions:** [`docs/TEAM_CONTRIBUTIONS.md`](./docs/TEAM_CONTRIBUTIONS.md)
+* **Module Design Docs:**
+  * Auth & User Identity: [`server/docs/AUTH_API_DOCS.md`](./server/docs/AUTH_API_DOCS.md)
+  * Posts, Feeds & Voting: [`docs/POSTS_FEEDS_VOTING.md`](./docs/POSTS_FEEDS_VOTING.md)
+  * Comments Engine: [`docs/COMMENTS.md`](./docs/COMMENTS.md)
+  * Direct Messages: [`docs/DIRECT_MESSAGES.md`](./docs/DIRECT_MESSAGES.md)
 
 ---
 
-## 🚀 Getting Started
+## Features
+
+* **Authentication & Identity:** Registration, Login (email or username), JWT Bearer auth (`requireAuth` / `optionalAuth`), Forgot-Password 6-digit OTP flow (5-minute TTL, 3-attempt limit), Public User Profiles (`/u/:username`), and Profile Settings (`/settings`).
+* **Communities & Moderation:** Create communities (creator becomes `MODERATOR`), join/leave communities, view community feeds (`/r/:community`), and moderator removal of posts & comments.
+* **Posts, Feeds & Concurrency-Safe Voting:** Create/edit/delete posts, `best`/`hot`/`new`/`top` sorting, cursor-based infinite pagination, and row-locked transactional voting (`PUT /api/posts/:id/vote`).
+* **Nested Comments:** Threaded replies (`parentId`), editing, soft-deletion, voting, and moderator removal.
+* **Unified Search:** Search across **Communities**, **Posts**, and **Users** in both the Navbar live dropdown and `/search`.
+* **AI Post Summarizer:** One-click post summaries powered by Google Gemini (`POST /api/ai/summarize-post`).
+* **Bonus Features:** 1-to-1 Direct Messages (`/messages`), Post Bookmarks / Saved tab, and Multi-Community Feed & Search Filtering.
+
+---
+
+## Getting Started
 
 ### 1. Prerequisites
-- Node.js `v18.18+` or higher
-- npm
+* Node.js `v18.18+`
+* npm
+* A PostgreSQL database (Neon)
 
-### 2. Installation
-Install all dependencies across the root, server, and client:
+### 2. Install Dependencies
 ```bash
 npm run install:all
 ```
-*(Or run `npm install` inside root, `/server`, and `/client` individually).*
 
-### 3. Environment Variables
-Create or verify `server/.env`:
+### 3. Configure Environment Variables (`server/.env`)
+See [`server/.env.example`](./server/.env.example):
 ```env
-# Database connection URLs (PostgreSQL / Neon)
-DATABASE_URL="postgresql://user:password@host/db?sslmode=require"
-DIRECT_URL="postgresql://user:password@host/db?sslmode=require"
-
-# Server configuration
+DATABASE_URL="postgresql://..."
+DIRECT_URL="postgresql://..."
 PORT=5000
-CLIENT_ORIGIN="http://localhost:5173"
-
-# JWT Secrets
-JWT_ACCESS_SECRET="your_jwt_access_secret"
-JWT_REFRESH_SECRET="your_jwt_refresh_secret"
+CLIENT_URL="http://localhost:5173"
+JWT_ACCESS_SECRET="your_jwt_secret"
+GEMINI_API_KEY="your_gemini_api_key"
+# Optional SMTP config for forgot-password OTP emails (logs to console if unset)
+SMTP_HOST="smtp.gmail.com"
+SMTP_PORT=587
+SMTP_USER="your_email@gmail.com"
+SMTP_PASS="your_app_password"
 ```
 
-### 4. Database Setup
-Generate the Prisma Client in the server:
-```bash
-npm --prefix server run prisma:generate
-```
-Run any pending migrations:
+### 4. Apply Migrations & Seed Data
 ```bash
 npm --prefix server run prisma:migrate
+npm --prefix server run prisma:generate
+npm --prefix server run prisma:seed
 ```
 
----
-
-## 💻 Development
-
-Run both the Express backend and Vite frontend concurrently with a single command:
+### 5. Run Both Servers Concurrently
 ```bash
 npm run dev
 ```
-
-* **Frontend (Vite SPA):** [http://localhost:5173](http://localhost:5173)
-* **Backend (Express API):** [http://localhost:5000](http://localhost:5000)
-* **Health Check Endpoint:** [http://localhost:5000/api/health](http://localhost:5000/api/health)
-
-### Running Services Independently
-- Only Backend: `npm run dev:server` (runs `tsx watch` on port `5000`)
-- Only Frontend: `npm run dev:client` (runs `vite` on port `5173`)
-
----
-
-## 📦 Production Build
-
-Build both client and server:
-```bash
-npm run build
-```
-
-Run the production Express server:
-```bash
-npm --prefix server run start
-```
-*(The client's built static assets will be in `client/dist`).*
+* **Frontend (Vite SPA):** `http://localhost:5173`
+* **Backend (Express API):** `http://localhost:5000`
+* **Health Check:** `http://localhost:5000/api/health`
