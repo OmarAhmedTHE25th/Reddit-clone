@@ -8,6 +8,7 @@ import PopularPage from './pages/PopularPage';
 import CommunityPage from './pages/CommunityPage';
 import PostPage from './pages/PostPage';
 import CreatePostPage from './pages/CreatePostPage';
+import CreateCommunityPage from './pages/CreateCommunityPage';
 import ProfilePage from './pages/ProfilePage';
 import SettingsPage from './pages/SettingsPage';
 import SearchPage from './pages/SearchPage';
@@ -46,6 +47,17 @@ export default function App() {
                             message="You need to be logged in before creating a post."
                         >
                             <CreatePostPage />
+                        </RequireAuth>
+                    }
+                />
+                <Route
+                    path="/communities/create"
+                    element={
+                        <RequireAuth
+                            title="Log in to create a community"
+                            message="You need to be logged in before creating a community."
+                        >
+                            <CreateCommunityPage />
                         </RequireAuth>
                     }
                 />
