@@ -417,6 +417,10 @@ textarea {
 
 .post-body { margin: 6px 0 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .post-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 0.75rem; color: var(--text-muted); }
+/* Uploaded images: shown at their own size up to the cap, centered on a neutral backdrop */
+.post-image-link, .post-detail-image-link { display: flex; justify-content: center; margin-top: 8px; border-radius: var(--r-card); background: var(--bg-pill); overflow: hidden; }
+.post-image { display: block; max-width: 100%; max-height: 512px; height: auto; }
+.post-detail-image { display: block; max-width: 100%; max-height: 720px; height: auto; }
 .post-actions { display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 4px; }
 .post-action-error { margin: 0 0 6px; font-size: 0.75rem; color: var(--upvote); }
 
@@ -495,6 +499,14 @@ textarea {
 .body-input { min-height: 180px; resize: vertical; line-height: 1.5; }
 .char-count { justify-self: end; font-size: 0.72rem; color: var(--text-muted); }
 .create-post-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.image-dropzone { position: relative; display: grid; place-items: center; align-content: center; gap: 6px; min-height: 180px; padding: 16px; border: 1px dashed var(--text-muted); border-radius: var(--r-card); color: var(--text-muted); font-size: 0.85rem; text-align: center; cursor: pointer; transition: background .12s; }
+.image-dropzone:hover, .image-dropzone.dragging { background: var(--bg-hover); }
+.image-dropzone:focus-within { border-color: var(--focus-ring); }
+/* Visually hidden but still focusable, so the picker works from the keyboard */
+.image-dropzone input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.image-dropzone-hint { font-size: 0.72rem; }
+.image-upload-preview { display: grid; justify-items: end; gap: 8px; }
+.image-upload-preview img { width: 100%; max-height: 420px; object-fit: contain; border-radius: var(--r-card); background: var(--bg-pill); }
 
 .post-detail { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .back-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 0.8rem; font-weight: 600; color: var(--text); }
