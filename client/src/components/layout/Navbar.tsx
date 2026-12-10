@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Search, Settings, LogOut, MessageCircle, User as UserIcon } from 'lucide-react';
 import api, { AuthUser } from '../../api/axios';
 import { fetchCommunities, type CommunitySummary } from '../../api/posts';
@@ -7,11 +7,15 @@ import { useAuth } from '../../context/AuthContext';
 import UserAvatar from '../common/UserAvatar';
 import CommunityIcon from '../common/CommunityIcon';
 import { useUnreadMessages } from '../../hooks/useUnreadMessages';
+import { useRealtimeMessages } from '../../hooks/useRealtimeMessages';
 
 export default function Navbar() {
   const { user, isAuthenticated, isLoading, openAuthModal, logout } = useAuth();
   const navigate = useNavigate();
   const unreadMessages = useUnreadMessages(isAuthenticated);
+  const { pathname } = useLocation();
+  // Live DMs only while the inbox or a chat is open; other pages keep the 30s badge poll
+  useRealtimeMessages(isAuthenticated && pathname.startsWith('/messages'));
 
   const [query, setQuery] = useState('');
   const [communityResults, setCommunityResults] = useState<CommunitySummary[]>([]);
