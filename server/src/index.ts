@@ -65,11 +65,15 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 const server = createServer(app);
 attachRealtime(server, CLIENT_URL);
 
-server.listen(PORT, () => {
-  console.log(`[server] Express API running at http://localhost:${PORT}`);
-  console.log(`[server] Allowed CORS origin: ${CLIENT_URL}`);
-  console.log(`[server] Health check at http://localhost:${PORT}/api/health`);
-  console.log(`[server] Socket.IO at ws://localhost:${PORT}${SOCKET_PATH}`);
-});
+// On Vercel the platform runs the exported server (their WebSockets docs export it without
+// calling listen), so only bind a port when running it ourselves
+if (!process.env.VERCEL) {
+  server.listen(PORT, () => {
+    console.log(`[server] Express API running at http://localhost:${PORT}`);
+    console.log(`[server] Allowed CORS origin: ${CLIENT_URL}`);
+    console.log(`[server] Health check at http://localhost:${PORT}/api/health`);
+    console.log(`[server] Socket.IO at ws://localhost:${PORT}${SOCKET_PATH}`);
+  });
+}
 
 export default server;
