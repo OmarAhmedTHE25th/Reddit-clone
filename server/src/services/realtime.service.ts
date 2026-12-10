@@ -32,6 +32,19 @@ async function authenticate(token: unknown): Promise<string | null> {
   }
 }
 
+// ioredis reports every failed reconnect; log once per outage instead of every few seconds
+function logRedisErrors(client: Redis): void {
+  let reported = false;
+  client.on('error', (err: NodeJS.ErrnoException) => {
+    if (reported) return;
+    reported = true;
+    console.error('[realtime] Redis unavailable:', err.code ?? err.message);
+  });
+  client.on('ready', () => {
+    reported = false;
+  });
+}
+
 /*!
 * @brief Start Socket.IO on the API's own HTTP server at `SOCKET_PATH`
 */
@@ -48,9 +61,20 @@ export function attachRealtime(server: HttpServer, clientOrigin: string): void {
   const redisUrl = process.env.REDIS_URL;
   if (redisUrl) {
     const pub = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
-    const sub = pub.duplicate();
-    pub.on('error', (err) => console.error('[realtime] Redis error:', err.message));
-    sub.on('error', (err) => console.error('[realtime] Redis error:', err.message));
+    // The subscriber waits for Redis instead of failing, and resubscribes when it's back
+    const sub = pub.duplicate({ maxRetriesPerRequest: null });
+    logRedisErrors(pub);
+    logRedisErrors(sub);
+
+    // The adapter doesn't catch failed publishes, and an unhandled rejection would crash the
+    // whole API while Redis is down. A missed push is fine (clients also poll), so just log it.
+    const publish = pub.publish.bind(pub);
+    pub.publish = ((channel: string | Buffer, message: string | Buffer) =>
+      publish(channel, message).catch((err: Error) => {
+        console.error('[realtime] Redis publish failed:', err.message);
+        return 0;
+      })) as typeof pub.publish;
+
     io.adapter(createAdapter(pub, sub));
   }
 
