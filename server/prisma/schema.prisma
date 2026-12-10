@@ -44,6 +44,7 @@ model User {
   comments           Comment[]
   commentVotes       CommentVote[]
   savedPosts         SavedPost[]
+  uploadedImages     Image[]
 
   conversationParticipants ConversationParticipant[]
   sentMessages             DirectMessage[]
@@ -174,6 +175,20 @@ model SavedPost {
   @@id([userId, postId])
   @@index([userId, createdAt(sort: Desc), postId(sort: Desc)])
   @@index([postId])
+}
+
+// Image uploaded for an image post. The bytes live in Postgres and are served at
+// /api/images/:id; the client shrinks photos to at most 1600px before uploading.
+model Image {
+  id         String   @id @default(uuid())
+  uploaderId String
+  mimeType   String
+  size       Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+  uploader   User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([uploaderId, createdAt])
 }
 
 // One-to-one direct message thread between two users.
