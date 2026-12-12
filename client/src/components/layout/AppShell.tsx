@@ -77,6 +77,10 @@ function LeftNav() {
             <Plus size={18} />
             Create post
           </Link>
+          <Link to="/communities/create" className="left-nav-create">
+            <Users size={18} />
+            Create a community
+          </Link>
         </>
       ) : (
         <button
