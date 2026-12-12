@@ -115,12 +115,26 @@ export async function getUserProfile(
 
     const { _count, memberships, ...profile } = user;
 
+    // Karma = votes from other people on this user's posts and comments.
+    // Everything starts with the author's own upvote, which shouldn't count.
+    const [postKarma, commentKarma] = await Promise.all([
+      prisma.postVote.aggregate({
+        where: { post: { authorId: user.id, status: 'ACTIVE' }, userId: { not: user.id } },
+        _sum: { value: true },
+      }),
+      prisma.commentVote.aggregate({
+        where: { comment: { authorId: user.id, status: 'ACTIVE' }, userId: { not: user.id } },
+        _sum: { value: true },
+      }),
+    ]);
+
     res.status(200).json({
       user: {
         ...profile,
         counts: {
           posts: _count.posts,
           comments: _count.comments,
+          karma: (postKarma._sum.value ?? 0) + (commentKarma._sum.value ?? 0),
         },
         joinedCommunities: memberships.map((membership) => membership.community),
         isOwnProfile: req.user?.id === user.id, // Drives "Edit Profile" button visibility on the client

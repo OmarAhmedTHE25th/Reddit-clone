@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bookmark, Calendar, Edit3, MessageCircle, MessageSquare, FileText, Trash2, Users } from 'lucide-react';
+import { ArrowBigUp, Bookmark, Calendar, Edit3, MessageCircle, MessageSquare, FileText, Trash2, Users } from 'lucide-react';
 import { AxiosError } from 'axios';
 import api, { PublicProfileUser } from '../api/axios';
 import { fetchSavedPosts, fetchUserPosts, type PostDto } from '../api/posts';
@@ -749,7 +749,7 @@ export default function ProfilePage() {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: '1fr 1fr 1fr',
                 gap: '12px',
                 padding: '12px 0',
                 borderTop: '1px solid var(--border-color)',
@@ -773,6 +773,15 @@ export default function ProfilePage() {
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                   Comments
+                </div>
+              </div>
+              <div title="Upvotes minus downvotes from other people on their posts and comments">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 700, fontSize: '0.95rem' }}>
+                  <ArrowBigUp size={15} color="var(--reddit-orange)" />
+                  {profile.counts.karma}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Karma
                 </div>
               </div>
             </div>

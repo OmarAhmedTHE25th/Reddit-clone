@@ -18,6 +18,7 @@ export interface PublicProfileUser extends AuthUser {
   counts: {
     posts: number;
     comments: number;
+    karma: number; // Upvotes minus downvotes from other users on their posts and comments
   };
   joinedCommunities: Array<{
     id: string;
