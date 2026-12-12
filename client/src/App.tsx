@@ -13,6 +13,7 @@ import SettingsPage from './pages/SettingsPage';
 import SearchPage from './pages/SearchPage';
 import MessagesPage from './pages/MessagesPage';
 import ChatPage from './pages/ChatPage';
+import NotificationsPage from './pages/NotificationsPage';
 
 export default function App() {
     return (
@@ -81,6 +82,17 @@ export default function App() {
                             message="You need to be logged in to send direct messages."
                         >
                             <ChatPage />
+                        </RequireAuth>
+                    }
+                />
+                <Route
+                    path="/notifications"
+                    element={
+                        <RequireAuth
+                            title="Log in to see your notifications"
+                            message="You need to be logged in to see replies to your posts and comments."
+                        >
+                            <NotificationsPage />
                         </RequireAuth>
                     }
                 />
