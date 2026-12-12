@@ -10,6 +10,7 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,
+        ws: true, // Also proxy the DM WebSocket (`/api/messages/socket`)
       },
     },
   },

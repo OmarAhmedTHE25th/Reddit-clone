@@ -1,7 +1,8 @@
 import api from './axios';
 
 export const MESSAGE_MAX_LENGTH = 2000;
-// Polling intervals (no websockets yet): the open chat polls fast, the navbar badge slowly
+// On the Messages pages new messages are pushed over Socket.IO (`api/realtime.ts`).
+// Polling stays as the fallback: the open chat polls fast, the navbar badge slowly.
 export const CHAT_POLL_MS = 4000;
 export const UNREAD_POLL_MS = 30000;
 // Fired after a thread is read or a message is sent so the navbar badge refreshes immediately
