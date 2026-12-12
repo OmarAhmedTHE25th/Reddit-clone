@@ -20,6 +20,7 @@
     { "name": "Posts", "description": "Post details, editing, deletion, moderation, voting, bookmarks, and search" },
     { "name": "Comments", "description": "Nested comment threads, editing, deletion, moderation, and voting" },
     { "name": "Messages", "description": "One-to-one direct messages, inbox, unread counts, and polling" },
+    { "name": "Notifications", "description": "Reply notifications for the navbar bell, unread counts, and read state" },
     { "name": "AI", "description": "Generative AI post summarization (Gemini)" }
   ],
   "components": {
@@ -147,6 +148,27 @@
           "senderId": { "type": "string", "format": "uuid" },
           "body": { "type": "string" },
           "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "type": { "type": "string", "enum": ["POST_REPLY", "COMMENT_REPLY"] },
+          "readAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "actor": {
+            "type": "object",
+            "properties": { "username": { "type": "string" }, "displayName": { "type": "string", "nullable": true }, "avatarUrl": { "type": "string", "nullable": true } }
+          },
+          "post": {
+            "type": "object",
+            "properties": { "id": { "type": "string", "format": "uuid" }, "title": { "type": "string" }, "slug": { "type": "string" }, "community": { "type": "object", "properties": { "name": { "type": "string" } } } }
+          },
+          "comment": {
+            "type": "object",
+            "properties": { "id": { "type": "string", "format": "uuid" }, "preview": { "type": "string", "description": "First 200 characters of the reply" } }
+          }
         }
       },
       "ErrorResponse": {
@@ -743,6 +765,49 @@
           "content": { "application/json": { "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string", "maxLength": 2000 } } } } }
         },
         "responses": { "201": { "description": "Message sent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DirectMessage" } } } } }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "List the authenticated user's notifications, newest first (hidden once the post or reply is deleted)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "cursor", "in": "query", "schema": { "type": "string" }, "description": "nextCursor from the previous page" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of notifications",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "notifications": { "type": "array", "items": { "$ref": "#/components/schemas/Notification" } }, "nextCursor": { "type": "string", "nullable": true } } } } }
+          },
+          "400": { "description": "Invalid cursor or limit" }
+        }
+      }
+    },
+    "/api/notifications/unread-count": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "Get the unread notification count for the navbar bell",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "{ unreadCount: number }" } }
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Mark all of the authenticated user's notifications read",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "{ updated: number }" } }
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Mark one notification read",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Marked read (or it already was)" }, "404": { "description": "Notification not found" } }
       }
     },
     "/api/ai/summarize-post": {

@@ -6,6 +6,7 @@ import type {
   CreateCommentInput,
   UpdateCommentInput,
 } from '../validations/comment.validation.js';
+import { notifyReply } from './notification.service.js';
 import type { VoteResult } from './post.service.js';
 
 const commentInclude = {
@@ -211,17 +212,19 @@ export async function createComment(
 ): Promise<CommentDto> {
   const post = await prisma.post.findUnique({
     where: { id: postId },
-    select: { status: true },
+    select: { status: true, authorId: true },
   });
   if (!post) throw new HttpError(404, 'Post not found');
   if (post.status !== 'ACTIVE') {
     throw new HttpError(409, 'You cannot comment on this post');
   }
 
+  // Who gets notified: the post's author, or the parent comment's author for a reply
+  let repliedToId = post.authorId;
   if (input.parentId) {
     const parent = await prisma.comment.findUnique({
       where: { id: input.parentId },
-      select: { postId: true, status: true },
+      select: { postId: true, status: true, authorId: true },
     });
     if (!parent || parent.postId !== postId) {
       throw new HttpError(404, 'Parent comment not found');
@@ -229,6 +232,7 @@ export async function createComment(
     if (parent.status !== 'ACTIVE') {
       throw new HttpError(409, 'You cannot reply to this comment');
     }
+    repliedToId = parent.authorId;
   }
 
   const created = await prisma.$transaction(async (tx) => {
@@ -253,6 +257,14 @@ export async function createComment(
       data: { commentCount: { increment: 1 } },
     });
     return comment;
+  });
+
+  await notifyReply({
+    userId: repliedToId,
+    actorId: authorId,
+    type: input.parentId ? 'COMMENT_REPLY' : 'POST_REPLY',
+    postId,
+    commentId: created.id,
   });
 
   return getCommentDto(created.id, authorId);

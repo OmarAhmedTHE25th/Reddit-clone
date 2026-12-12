@@ -27,6 +27,10 @@ erDiagram
     User ||--o{ ConversationParticipant : "participates in"
     Conversation ||--o{ DirectMessage : "contains"
     User ||--o{ DirectMessage : "sends"
+    User ||--o{ Notification : "receives"
+    User ||--o{ Notification : "triggers (actorId)"
+    Post ||--o{ Notification : "about"
+    Comment ||--o{ Notification : "caused by"
 
     User {
         uuid id PK
@@ -136,6 +140,17 @@ erDiagram
         uuid conversationId FK
         uuid senderId FK
         string body
+        datetime createdAt
+    }
+
+    Notification {
+        uuid id PK
+        uuid userId FK "who is notified"
+        uuid actorId FK "who replied"
+        enum type "POST_REPLY | COMMENT_REPLY"
+        uuid postId FK
+        uuid commentId FK "the reply"
+        datetime readAt "null until read"
         datetime createdAt
     }
 ```
