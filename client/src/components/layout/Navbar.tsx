@@ -6,6 +6,7 @@ import { fetchCommunities, type CommunitySummary } from '../../api/posts';
 import { useAuth } from '../../context/AuthContext';
 import UserAvatar from '../common/UserAvatar';
 import CommunityIcon from '../common/CommunityIcon';
+import NotificationBell from './NotificationBell';
 import { useUnreadMessages } from '../../hooks/useUnreadMessages';
 
 export default function Navbar() {
@@ -274,6 +275,7 @@ export default function Navbar() {
                 </span>
               )}
             </Link>
+            <NotificationBell />
             <Link
               to="/settings"
               className="btn btn-ghost"

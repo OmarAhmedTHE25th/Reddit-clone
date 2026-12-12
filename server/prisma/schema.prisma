@@ -48,6 +48,8 @@ model User {
 
   conversationParticipants ConversationParticipant[]
   sentMessages             DirectMessage[]
+  notifications            Notification[]            @relation("NotificationsReceived")
+  notificationsTriggered   Notification[]            @relation("NotificationsTriggered")
 }
 
 model RefreshToken {
@@ -110,6 +112,8 @@ model Post {
   comments  Comment[]
   savedBy   SavedPost[]
 
+  notifications Notification[]
+
   @@index([status, hotRank(sort: Desc), id(sort: Desc)])
   @@index([status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, score(sort: Desc), id(sort: Desc)])
@@ -148,6 +152,8 @@ model Comment {
   parent  Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies Comment[]     @relation("CommentReplies")
   votes   CommentVote[]
+
+  notifications Notification[]
 
   @@index([postId, createdAt])
   @@index([parentId])
@@ -227,4 +233,29 @@ model DirectMessage {
 
   @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([senderId])
+}
+
+enum NotificationType {
+  POST_REPLY // Someone commented on your post
+  COMMENT_REPLY // Someone replied to your comment
+}
+
+// Entries for the navbar bell. `commentId` is the new comment that caused it.
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String // Who is notified
+  actorId   String // Who replied
+  type      NotificationType
+  postId    String
+  commentId String
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user    User    @relation("NotificationsReceived", fields: [userId], references: [id], onDelete: Cascade)
+  actor   User    @relation("NotificationsTriggered", fields: [actorId], references: [id], onDelete: Cascade)
+  post    Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, readAt])
 }
