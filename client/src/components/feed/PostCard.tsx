@@ -25,6 +25,7 @@ import {
   splitTldr,
   timeAgo,
 } from '../../utils/format';
+import { uploadedImageUrl } from '../../api/images';
 import CommunityIcon from '../common/CommunityIcon';
 import VotePill from './VotePill';
 import SaveButton from './SaveButton';
@@ -59,6 +60,7 @@ export default function PostCard({
   const canRemove =
     Boolean(post.viewerIsModerator) && post.status === 'ACTIVE';
   const tldr = splitTldr(post.title);
+  const imageUrl = uploadedImageUrl(post);
 
   function closeMenu() {
     menuRef.current?.removeAttribute('open');
@@ -205,6 +207,16 @@ export default function PostCard({
           <Link2 size={14} />
           {safeHostname(post.url)}
         </a>
+      ) : imageUrl ? (
+        <Link to={postUrl} className="post-image-link">
+          <img
+            className="post-image"
+            src={imageUrl}
+            alt={post.title}
+            loading="lazy"
+            decoding="async"
+          />
+        </Link>
       ) : (
         post.bodyPreview && <p className="post-body">{post.bodyPreview}</p>
       )}

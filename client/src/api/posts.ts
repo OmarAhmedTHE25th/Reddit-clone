@@ -183,6 +183,7 @@ export async function createPost(
     body?: string | null;
     type?: 'TEXT' | 'LINK' | 'IMAGE';
     url?: string | null;
+    imageId?: string | null; // From `uploadImage`, for image posts
   }
 ): Promise<PostDto> {
   const response = await api.post<{ post: PostDto }>(

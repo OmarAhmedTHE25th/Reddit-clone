@@ -4,6 +4,7 @@ import { HttpError } from '../utils/httpError.js';
 import { computeHotRank } from '../utils/hot.js';
 import { slugify } from '../utils/slug.js';
 import { decodeCursor, encodeCursor } from '../utils/cursor.js';
+import { imageUrlForPost } from './image.service.js';
 import type {
   CommunityPostsQuery,
   CreatePostInput,
@@ -405,6 +406,11 @@ export async function createPost(
   });
   if (!community) throw new HttpError(404, 'Community not found');
 
+  const url =
+    input.type === 'IMAGE' && input.imageId
+      ? await imageUrlForPost(input.imageId, authorId)
+      : (input.url ?? null);
+
   const created = await prisma.$transaction(async (tx) => {
     const post = await tx.post.create({
       data: {
@@ -413,7 +419,7 @@ export async function createPost(
         title: input.title,
         body: input.body ?? null,
         type: input.type,
-        url: input.url ?? null,
+        url,
         slug: slugify(input.title),
       },
     });

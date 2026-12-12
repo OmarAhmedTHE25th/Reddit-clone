@@ -18,6 +18,7 @@
     { "name": "Communities", "description": "Community CRUD, search, memberships, and community post listings" },
     { "name": "Feed", "description": "Cursor-paginated Home and Popular feeds with sorting and community filters" },
     { "name": "Posts", "description": "Post details, editing, deletion, moderation, voting, bookmarks, and search" },
+    { "name": "Images", "description": "Image uploads for image posts, stored in Postgres" },
     { "name": "Comments", "description": "Nested comment threads, editing, deletion, moderation, and voting" },
     { "name": "Messages", "description": "One-to-one direct messages, inbox, unread counts, and polling" },
     { "name": "AI", "description": "Generative AI post summarization (Gemini)" }
@@ -499,13 +500,14 @@
                   "title": { "type": "string" },
                   "body": { "type": "string", "nullable": true },
                   "type": { "type": "string", "enum": ["TEXT", "LINK", "IMAGE"], "default": "TEXT" },
-                  "url": { "type": "string", "format": "uri", "nullable": true }
+                  "url": { "type": "string", "format": "uri", "nullable": true },
+                  "imageId": { "type": "string", "format": "uuid", "nullable": true, "description": "From POST /api/images. For IMAGE posts the server sets url to /api/images/{imageId}; the image must be the author's own upload" }
                 }
               }
             }
           }
         },
-        "responses": { "201": { "description": "Post created" }, "404": { "description": "Community not found" } }
+        "responses": { "201": { "description": "Post created" }, "400": { "description": "Validation failed, or the image doesn't exist or isn't the author's" }, "404": { "description": "Community not found" } }
       }
     },
     "/api/feed": {
@@ -661,6 +663,41 @@
           }
         },
         "responses": { "201": { "description": "Comment created" } }
+      }
+    },
+    "/api/images": {
+      "post": {
+        "tags": ["Images"],
+        "summary": "Upload an image for an image post (raw file as the body, max 4 MB, 30 per hour)",
+        "description": "Send the file itself as the request body with its image Content-Type. The stored type is detected from the file's bytes. Use the returned id as imageId when creating an IMAGE post.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": { "schema": { "type": "string", "format": "binary" } },
+            "image/png": { "schema": { "type": "string", "format": "binary" } },
+            "image/gif": { "schema": { "type": "string", "format": "binary" } },
+            "image/webp": { "schema": { "type": "string", "format": "binary" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "Image stored", "content": { "application/json": { "schema": { "type": "object", "properties": { "image": { "type": "object", "properties": { "id": { "type": "string", "format": "uuid" }, "url": { "type": "string", "example": "/api/images/3f6c1a8e-5b2d-4c1f-9e7a-2d8b4c6e1f00" } } } } } } } },
+          "401": { "description": "Not logged in" },
+          "413": { "description": "Larger than 4 MB" },
+          "415": { "description": "Not a JPEG, PNG, GIF or WebP file" },
+          "429": { "description": "More than 30 uploads in the last hour" }
+        }
+      }
+    },
+    "/api/images/{id}": {
+      "get": {
+        "tags": ["Images"],
+        "summary": "Get an uploaded image (public, cached for a year)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "The image bytes with their stored Content-Type", "content": { "image/*": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "Image not found" }
+        }
       }
     },
     "/api/comments/{id}": {

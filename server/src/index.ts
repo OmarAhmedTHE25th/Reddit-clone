@@ -10,6 +10,7 @@ import aiRouter from './routes/ai.js';
 import feedRouter from './routes/feed.js';
 import communitiesRouter from './routes/communities.js';
 import postsRouter from './routes/posts.js';
+import imagesRouter from './routes/images.js';
 import commentsRouter from './routes/comments.js';
 import messagesRouter from './routes/messages.js';
 const app = express();
@@ -40,6 +41,7 @@ app.use('/api/ai', aiRouter);
 app.use('/api/feed', feedRouter);
 app.use('/api/communities', communitiesRouter);
 app.use('/api/posts', postsRouter);
+app.use('/api/images', imagesRouter);
 app.use('/api/comments', commentsRouter);
 app.use('/api/messages', messagesRouter);
 // 404 Handler

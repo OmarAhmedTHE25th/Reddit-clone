@@ -18,6 +18,7 @@ erDiagram
     User ||--o{ PostVote : "casts"
     Post ||--o{ SavedPost : "bookmarked in"
     User ||--o{ SavedPost : "saves"
+    User ||--o{ Image : "uploads"
     Post ||--o{ Comment : "has"
     User ||--o{ Comment : "authors"
     Comment ||--o{ Comment : "replies to (parentId)"
@@ -97,6 +98,15 @@ erDiagram
         datetime createdAt
     }
 
+    Image {
+        uuid id PK
+        uuid uploaderId FK
+        string mimeType "detected from the file's bytes"
+        int size
+        bytes data
+        datetime createdAt
+    }
+
     Comment {
         uuid id PK
         uuid postId FK
@@ -153,3 +163,6 @@ erDiagram
    * Composite descending indexes on `Post` (`(status, hotRank DESC, id DESC)`, `(status, createdAt DESC, id DESC)`, `(status, score DESC, id DESC)` and community-scoped variants) guarantee fast, duplicate-free cursor pagination.
 4. **Unique 1-to-1 Conversations (`Conversation.pairKey`):**
    * Storing the sorted pair `min(userA, userB) + ":" + max(userA, userB)` with a `@unique` constraint prevents duplicate DM threads between the same two users even under concurrent first messages.
+5. **Images Stored in Postgres (`Image`):**
+   * Uploads are kept as `bytea` and served from `/api/images/:id` with a one-year immutable cache, so no separate storage service is needed. The client shrinks photos to at most 1600px (WebP) before uploading; the server caps files at 4 MB and 30 uploads per user per hour, and takes the type from the file's bytes rather than the request header.
+   * Image posts store the relative path `/api/images/<id>` in `Post.url`, so they load on every deployment domain.

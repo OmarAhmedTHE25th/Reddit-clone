@@ -19,6 +19,7 @@ import {
   updatePost,
   type PostDto,
 } from '../api/posts';
+import { uploadedImageUrl } from '../api/images';
 import { formatScore, safeHostname, splitTldr, timeAgo } from '../utils/format';
 import AppShell from '../components/layout/AppShell';
 import VotePill from '../components/feed/VotePill';
@@ -94,6 +95,7 @@ function PostDetail({
   const isAuthor = user?.id === post.author.id;
   const canEdit = isAuthor && post.status === 'ACTIVE';
   const tldr = splitTldr(post.title);
+  const imageUrl = uploadedImageUrl(post);
 
   const updateCommentCount = useCallback(
     (commentCount: number) => {
@@ -232,6 +234,15 @@ function PostDetail({
                 rel="noreferrer"
               >
                 <Link2 size={14} /> {safeHostname(post.url)}
+              </a>
+            ) : imageUrl ? (
+              <a
+                className="post-detail-image-link"
+                href={imageUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <img className="post-detail-image" src={imageUrl} alt={post.title} />
               </a>
             ) : (
               post.body && <p className="post-detail-body">{post.body}</p>

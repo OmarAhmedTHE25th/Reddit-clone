@@ -24,13 +24,22 @@ export const createPostSchema = z
       .max(2048, 'URL is too long')
       .optional()
       .nullable(),
+    // From `POST /api/images`; for image posts the server sets `url` from it
+    imageId: z.string().uuid('Invalid image id').optional().nullable(),
   })
   .superRefine((data, ctx) => {
-    if ((data.type === 'LINK' || data.type === 'IMAGE') && !data.url) {
+    if (data.type === 'LINK' && !data.url) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['url'],
-        message: 'A URL is required for link and image posts',
+        message: 'A URL is required for link posts',
+      });
+    }
+    if (data.type === 'IMAGE' && !data.url && !data.imageId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['imageId'],
+        message: 'Image posts need an uploaded image or an image URL',
       });
     }
   });
