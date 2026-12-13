@@ -1,5 +1,6 @@
 import 'dotenv/config';
 
+import { createServer } from 'node:http';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -14,6 +15,7 @@ import imagesRouter from './routes/images.js';
 import commentsRouter from './routes/comments.js';
 import notificationsRouter from './routes/notifications.js';
 import messagesRouter from './routes/messages.js';
+import { attachRealtime, SOCKET_PATH } from './services/realtime.service.js';
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
 const CLIENT_URL =
@@ -63,10 +65,19 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: 'Internal Server Error' });
 });
 
-app.listen(PORT, () => {
-  console.log(`[server] Express API running at http://localhost:${PORT}`);
-  console.log(`[server] Allowed CORS origin: ${CLIENT_URL}`);
-  console.log(`[server] Health check at http://localhost:${PORT}/api/health`);
-});
+// Plain HTTP server around the app so Socket.IO shares the API's port (and its Vercel function)
+const server = createServer(app);
+attachRealtime(server, CLIENT_URL);
 
-export default app;
+// On Vercel the platform runs the exported server (their WebSockets docs export it without
+// calling listen), so only bind a port when running it ourselves
+if (!process.env.VERCEL) {
+  server.listen(PORT, () => {
+    console.log(`[server] Express API running at http://localhost:${PORT}`);
+    console.log(`[server] Allowed CORS origin: ${CLIENT_URL}`);
+    console.log(`[server] Health check at http://localhost:${PORT}/api/health`);
+    console.log(`[server] Socket.IO at ws://localhost:${PORT}${SOCKET_PATH}`);
+  });
+}
+
+export default server;

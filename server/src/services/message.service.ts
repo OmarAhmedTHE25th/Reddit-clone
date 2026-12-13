@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/db.js';
 import { HttpError } from '../utils/httpError.js';
+import { emitToUsers } from './realtime.service.js';
 import type { ThreadQuery } from '../validations/message.validation.js';
 
 const publicUserSelect = {
@@ -169,7 +170,15 @@ export async function getThread(
   const messages = ascending ? page : page.reverse(); // Always oldest -> newest for display
 
   if (!query.before && messages.length > 0) {
-    await markRead(conversation.id, viewerId, messages[messages.length - 1].createdAt);
+    const advanced = await markRead(conversation.id, viewerId, messages[messages.length - 1].createdAt);
+    if (advanced) {
+      // Lets the other user's open chat update its "Seen" marker right away
+      emitToUsers([otherUser.id], {
+        type: 'dm:read',
+        conversationId: conversation.id,
+        readerId: viewerId,
+      });
+    }
   }
 
   const otherParticipant = conversation.participants.find(
@@ -186,12 +195,14 @@ export async function getThread(
   };
 }
 
+// Returns true when the read marker actually moved
 async function markRead(conversationId: string, userId: string, upTo: Date) {
   // Only ever move the read marker forward
-  await prisma.conversationParticipant.updateMany({
+  const result = await prisma.conversationParticipant.updateMany({
     where: { conversationId, userId, lastReadAt: { lt: upTo } },
     data: { lastReadAt: upTo },
   });
+  return result.count > 0;
 }
 
 async function getOrCreateConversationId(viewerId: string, otherId: string) {
@@ -251,6 +262,14 @@ export async function sendMessage(viewerId: string, username: string, body: stri
       data: { lastReadAt: created.createdAt },
     });
     return created;
+  });
+
+  // Both sides: the recipient's chat, inbox and badge, plus the sender's other open tabs
+  emitToUsers([viewerId, otherUser.id], {
+    type: 'dm:message',
+    conversationId,
+    senderId: viewerId,
+    recipientId: otherUser.id,
   });
 
   return { message, otherUser };

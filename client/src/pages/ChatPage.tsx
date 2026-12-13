@@ -11,6 +11,7 @@ import {
   type DirectMessageDto,
   type MessageUser,
 } from '../api/messages';
+import { REALTIME_EVENT, type RealtimeEvent } from '../api/realtime';
 import { useAuth } from '../context/AuthContext';
 import UserAvatar from '../components/common/UserAvatar';
 import { formatFullDate } from '../utils/format';
@@ -35,7 +36,8 @@ function mergeMessages(
 }
 
 /*!
-* @brief One-to-one chat at `/messages/:username`, polling for new messages every few seconds.
+* @brief One-to-one chat at `/messages/:username`. New messages and read receipts are pushed
+* over the DM WebSocket, and the page still polls every few seconds in case a push is missed.
 * The conversation is created on the server when the first message is sent.
 */
 export default function ChatPage() {
@@ -114,6 +116,23 @@ export default function ChatPage() {
       document.removeEventListener('visibilitychange', poll);
     };
   }, [loading, error, poll]);
+
+  // Fetch right away when the server says this conversation changed (new message or "Seen")
+  const otherUserId = otherUser?.id;
+  useEffect(() => {
+    if (loading || error || !otherUserId) return;
+    function onRealtime(e: Event) {
+      const event = (e as CustomEvent<RealtimeEvent>).detail;
+      const involvesThisChat =
+        event.type === 'resync' ||
+        (event.type === 'dm:message' &&
+          (event.senderId === otherUserId || event.recipientId === otherUserId)) ||
+        (event.type === 'dm:read' && event.readerId === otherUserId);
+      if (involvesThisChat) void poll();
+    }
+    window.addEventListener(REALTIME_EVENT, onRealtime);
+    return () => window.removeEventListener(REALTIME_EVENT, onRealtime);
+  }, [loading, error, otherUserId, poll]);
 
   // Keep the view pinned to the newest message, or keep position when older ones are prepended
   useLayoutEffect(() => {
