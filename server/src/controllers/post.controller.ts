@@ -53,12 +53,12 @@ export async function searchPostsByQuery(
 }
 
 export async function createPostInCommunity(
-  req: Request<{ community: string }, unknown, CreatePostInput>,
+  req: Request<{ name: string }, unknown, CreatePostInput>,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const post = await createPost(req.params.community, req.user!.id, req.body);
+    const post = await createPost(req.params.name, req.user!.id, req.body);
     res.status(201).json({ post });
   } catch (error) {
     next(error);

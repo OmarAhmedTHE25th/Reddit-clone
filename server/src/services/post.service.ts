@@ -400,8 +400,11 @@ export async function createPost(
   authorId: string,
   input: CreatePostInput
 ): Promise<PostDto> {
+  const trimmedName = communityName?.trim();
+  if (!trimmedName) throw new HttpError(400, 'Community name is required');
+
   const community = await prisma.community.findFirst({
-    where: { name: { equals: communityName, mode: 'insensitive' } },
+    where: { name: { equals: trimmedName, mode: 'insensitive' } },
     select: { id: true },
   });
   if (!community) throw new HttpError(404, 'Community not found');
