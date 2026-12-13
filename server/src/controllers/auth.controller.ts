@@ -9,6 +9,7 @@ import {
   clearPasswordResetOtp,
 } from '../utils/otp.js';
 import { sendPasswordResetOtpEmail } from '../utils/mailer.js';
+import { verifyTurnstileToken } from '../utils/turnstile.js';
 import type {
   RegisterInput,
   LoginInput,
@@ -43,7 +44,16 @@ export async function register(
     next: NextFunction
 ): Promise<void> {
   try {
-    const { username, email, password, displayName } = req.body;
+    const { username, email, password, displayName, turnstileToken } = req.body;
+
+    // Verify Cloudflare Turnstile challenge before touching the database
+    const isHuman = await verifyTurnstileToken(turnstileToken, req.ip);
+    if (!isHuman) {
+      res.status(400).json({
+        error: 'Bot verification failed. Please complete the challenge and try again.',
+      });
+      return;
+    }
 
     // Case-insensitive lookup so "Alice" and "alice" cannot register two separate accounts
     const existingUser = await prisma.user.findFirst({

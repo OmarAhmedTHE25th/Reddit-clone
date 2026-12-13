@@ -33,6 +33,8 @@ export const registerSchema = z.object({
     .min(1, 'Display name cannot be empty')
     .max(50, 'Display name must be at most 50 characters')
     .optional(),
+  // Required in production when `TURNSTILE_SECRET_KEY` is configured on the server
+  turnstileToken: z.string().trim().min(1).optional(),
 });
 
 // Schema for `POST /api/auth/login`.

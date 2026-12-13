@@ -3,6 +3,7 @@ import { X, Eye, EyeOff } from 'lucide-react';
 import { AxiosError } from 'axios';
 import api from '../../api/axios';
 import { useAuth } from '../../context/AuthContext';
+import TurnstileWidget, { TURNSTILE_SITE_KEY } from './TurnstileWidget';
 
 // Matches the error shapes returned by `validate.middleware.ts` and `auth.controller.ts`
 interface ApiErrorPayload {
@@ -40,6 +41,8 @@ export default function AuthModal() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   // Submission & feedback state
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
@@ -51,6 +54,7 @@ export default function AuthModal() {
     setFieldErrors({});
     setPassword('');
     setShowPassword(false);
+    setTurnstileToken(null);
 
     // Preserve `formSuccess` when transitioning from `forgot` -> `login` so the user sees
     // the "Password updated!" banner on the login screen.
@@ -126,14 +130,24 @@ export default function AuthModal() {
       if (isLogin) {
         await login(identifier.trim(), password); // Closes modal automatically on success
       } else {
+        if (TURNSTILE_SITE_KEY && !turnstileToken) {
+          setFormError('Please complete the verification challenge.');
+          setSubmitting(false);
+          return;
+        }
         await register({
           username: username.trim(),
           email: email.trim(),
           password,
           displayName: displayName.trim() || undefined,
+          turnstileToken: turnstileToken ?? undefined,
         });
       }
     } catch (err) {
+      if (!isLogin) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1); // Turnstile tokens are single-use; force a fresh challenge
+      }
       const axiosErr = err as AxiosError<ApiErrorPayload>;
       const data = axiosErr.response?.data;
 
@@ -618,6 +632,14 @@ export default function AuthModal() {
                 <div className="form-error">{fieldErrors.password}</div>
               )}
             </div>
+
+            {!isLogin && (
+              <TurnstileWidget
+                onVerify={(token) => setTurnstileToken(token)}
+                onExpire={() => setTurnstileToken(null)}
+                resetKey={turnstileResetKey}
+              />
+            )}
 
             <button
               type="submit"
